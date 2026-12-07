@@ -136,3 +136,11 @@ def test_enroll_heartbeat_telemetry_and_incident_resolution(client):
 
     agent_after = client.get(f"/api/v1/agents/{agent_id}", headers=user_headers).json()
     assert agent_after["status"] == "online"
+
+    # Telemetry history endpoint returns recorded samples for chart pre-fill
+    history = client.get("/api/v1/telemetry?window=1m&limit=60", headers=user_headers)
+    assert history.status_code == 200
+    samples = history.json()
+    assert len(samples) == 2
+    assert samples[0]["is_ransomware"] is False
+    assert samples[1]["is_ransomware"] is True

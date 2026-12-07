@@ -200,18 +200,24 @@ class TwoLayerDetector:
         risk_score = int(min(100, round(max(ml_prob * 100.0, rule_score + ml_prob * 25.0))))
 
         if not is_ransomware:
-            severity = "low" if risk_score >= 30 else "none"
-            risk_level = "Medium" if risk_score >= 35 else "Low"
-        elif (
-            risk_score >= 70
-            or layer == "both"
-            or ml_prob >= 0.80
-            or high_severity_rule
-        ):
+            if risk_score >= 40:
+                severity = "medium"
+                risk_level = "Medium"
+            elif risk_score >= 30:
+                severity = "low"
+                risk_level = "Low"
+            else:
+                severity = "none"
+                risk_level = "Medium" if risk_score >= 35 else "Low"
+        elif risk_score >= 90:
             severity = "critical"
             risk_level = "High"
+        elif risk_score >= 70 or high_severity_rule:
+            # Keep score-aligned severity unless elevated to critical (>=90)
+            severity = "critical" if risk_score >= 90 else "high"
+            risk_level = "High"
         else:
-            severity = "medium"
+            severity = "medium" if risk_score >= 40 else "low"
             risk_level = "Medium"
 
         return DetectionResult(

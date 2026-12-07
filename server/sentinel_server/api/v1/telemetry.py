@@ -1,16 +1,21 @@
 """Behavioural telemetry ingestion endpoint and incident trigger pipeline."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import logging
+from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from sentinel_server.database import get_db
 from sentinel_server.models import Agent, Incident, Organization, TelemetrySample
-from sentinel_server.schemas import TelemetryIngestRequest, TelemetryIngestResponse
-from sentinel_server.security import get_current_agent
+from sentinel_server.schemas import (
+    TelemetryIngestRequest,
+    TelemetryIngestResponse,
+    TelemetrySampleOut,
+)
+from sentinel_server.security import OrgContext, get_current_agent, get_org_context
 from sentinel_server.services.alerting import dispatch_incident_alerts
 from sentinel_server.services.ws_manager import ws_manager
 
@@ -18,15 +23,70 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/telemetry", tags=["Telemetry"])
 
+_WINDOW_SECONDS = {"1m": 60, "15m": 900, "1h": 3600}
+
+
+def _derive_severity_from_score(risk_score: int) -> str:
+    if risk_score >= 90:
+        return "critical"
+    if risk_score >= 70:
+        return "high"
+    if risk_score >= 40:
+        return "medium"
+    return "low"
+
 
 def _derive_risk_level(payload: TelemetryIngestRequest) -> str:
     if payload.risk_level in ("Low", "Medium", "High"):
         return payload.risk_level
     if payload.risk_score >= 70 or payload.severity in ("high", "critical"):
         return "High"
-    if payload.risk_score >= 35 or payload.severity == "medium":
+    if payload.risk_score >= 40 or payload.severity == "medium":
         return "Medium"
     return "Low"
+
+
+@router.get("", response_model=List[TelemetrySampleOut])
+def list_telemetry_history(
+    window: Literal["1m", "15m", "1h"] = Query(default="1m"),
+    agent_id: Optional[str] = Query(default=None),
+    limit: int = Query(default=60, ge=1, le=300),
+    ctx: OrgContext = Depends(get_org_context),
+    db: Session = Depends(get_db),
+):
+    """Return recent telemetry samples within the selected window, oldest-first."""
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=_WINDOW_SECONDS[window])
+    q = db.query(TelemetrySample).filter(
+        TelemetrySample.organization_id == ctx.org_id,
+        TelemetrySample.recorded_at >= cutoff,
+    )
+    if agent_id:
+        q = q.filter(TelemetrySample.agent_id == agent_id)
+    rows = q.order_by(TelemetrySample.recorded_at.desc()).limit(limit).all()
+
+    agents = db.query(Agent).filter(Agent.organization_id == ctx.org_id).all()
+    host_map = {a.id: a.hostname for a in agents}
+    return [
+        TelemetrySampleOut(
+            id=r.id,
+            agent_id=r.agent_id,
+            hostname=host_map.get(r.agent_id, "unknown"),
+            recorded_at=r.recorded_at,
+            events_per_sec=r.events_per_sec,
+            renames_per_sec=r.renames_per_sec,
+            avg_entropy=r.avg_entropy,
+            new_file_rate=r.new_file_rate,
+            extension_change_rate=r.extension_change_rate,
+            ransom_note_count=r.ransom_note_count,
+            process_name=r.process_name,
+            process_pid=r.process_pid,
+            ml_probability=r.ml_probability,
+            risk_score=r.risk_score,
+            risk_level=r.risk_level if r.risk_level in ("Low", "Medium", "High") else "Low",  # type: ignore[arg-type]
+            is_ransomware=r.is_ransomware,
+        )
+        for r in reversed(rows)
+    ]
 
 
 @router.post("", response_model=TelemetryIngestResponse, status_code=status.HTTP_201_CREATED)
@@ -72,7 +132,7 @@ async def ingest_telemetry(
         mtta_seconds = round(max(0.1, (now - attack_start).total_seconds()), 2)
 
         layer = payload.detection_layer if payload.detection_layer in ("rule", "ml", "both") else "rule"
-        severity = payload.severity if payload.severity in ("low", "medium", "high", "critical") else "high"
+        severity = _derive_severity_from_score(payload.risk_score)
         features_dict = {
             "events_per_sec": payload.events_per_sec,
             "renames_per_sec": payload.renames_per_sec,

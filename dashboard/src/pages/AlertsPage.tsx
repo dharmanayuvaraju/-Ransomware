@@ -1,77 +1,105 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { Bell, Mail, Send, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { AlertCircle, Bell, ListChecks, Send, SlidersHorizontal } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type { AlertDeliveryLog, NotificationSettings, SeverityType } from "../api/types";
 import { useAuth } from "../context/AuthContext";
 import { useLiveEvents } from "../context/LiveEventsContext";
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  EmptyState,
+  RelativeTime,
+  Select,
+  SkeletonTable,
+  Switch,
+  type ColumnDef,
+} from "../ui";
+
+type AlertSection = "channels" | "routing" | "logs";
 
 export function AlertsPage() {
   const { token, activeOrg, canWrite } = useAuth();
   const { notify } = useLiveEvents();
+
+  const [section, setSection] = useState<AlertSection>("channels");
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
+  const [draft, setDraft] = useState<{
+    email_enabled: boolean;
+    recipientsText: string;
+    telegram_enabled: boolean;
+    telegram_chat_id: string;
+    botToken: string;
+    min_severity: SeverityType;
+  } | null>(null);
   const [logs, setLogs] = useState<AlertDeliveryLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [error, setError] = useState("");
 
-  const [emailEnabled, setEmailEnabled] = useState(true);
-  const [recipientsText, setRecipientsText] = useState("");
-  const [telegramEnabled, setTelegramEnabled] = useState(false);
-  const [telegramChatId, setTelegramChatId] = useState("");
-  const [botTokenOverride, setBotTokenOverride] = useState("");
-  const [minSeverity, setMinSeverity] = useState<SeverityType>("medium");
+  const hydrateDraft = (s: NotificationSettings) => ({
+    email_enabled: s.email_enabled,
+    recipientsText: (s.email_recipients || []).join(", "),
+    telegram_enabled: s.telegram_enabled,
+    telegram_chat_id: s.telegram_chat_id || "",
+    botToken: "",
+    min_severity: s.min_severity,
+  });
 
   const loadData = useCallback(async () => {
     if (!token || !activeOrg) return;
-    setError("");
     try {
-      const [cfg, logList] = await Promise.all([
+      const [cfg, logRows] = await Promise.all([
         api.getNotifications(token, activeOrg.id),
         api.listAlertLogs(token, activeOrg.id),
       ]);
       setSettings(cfg);
-      setEmailEnabled(cfg.email_enabled);
-      setRecipientsText(cfg.email_recipients.join(", "));
-      setTelegramEnabled(cfg.telegram_enabled);
-      setTelegramChatId(cfg.telegram_chat_id);
-      setMinSeverity(cfg.min_severity);
-      setLogs(logList);
+      setDraft(hydrateDraft(cfg));
+      setLogs(logRows);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load alert settings");
+      notify("Failed to load alert rules", err instanceof ApiError ? err.message : "Error", true);
     } finally {
       setLoading(false);
     }
-  }, [token, activeOrg]);
+  }, [token, activeOrg, notify]);
 
   useEffect(() => {
-    setLoading(true);
     void loadData();
   }, [loadData]);
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!token || !activeOrg) return;
+  const isDirty = Boolean(
+    settings &&
+      draft &&
+      (draft.email_enabled !== settings.email_enabled ||
+        draft.recipientsText !== (settings.email_recipients || []).join(", ") ||
+        draft.telegram_enabled !== settings.telegram_enabled ||
+        draft.telegram_chat_id !== (settings.telegram_chat_id || "") ||
+        draft.min_severity !== settings.min_severity ||
+        draft.botToken.trim().length > 0)
+  );
+
+  const handleSave = async () => {
+    if (!token || !activeOrg || !draft) return;
     setSaving(true);
-    setError("");
     try {
-      const recipients = recipientsText
+      const recipients = draft.recipientsText
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
       const updated = await api.updateNotifications(token, activeOrg.id, {
-        email_enabled: emailEnabled,
+        email_enabled: draft.email_enabled,
         email_recipients: recipients,
-        telegram_enabled: telegramEnabled,
-        telegram_chat_id: telegramChatId.trim(),
-        telegram_bot_token_override: botTokenOverride.trim() || undefined,
-        min_severity: minSeverity,
+        telegram_enabled: draft.telegram_enabled,
+        telegram_chat_id: draft.telegram_chat_id,
+        telegram_bot_token_override: draft.botToken.trim() || undefined,
+        min_severity: draft.min_severity,
       });
       setSettings(updated);
-      setBotTokenOverride("");
-      notify("Alert Settings Saved", `Updated notification rules for ${activeOrg.name}`);
+      setDraft(hydrateDraft(updated));
+      notify("Alert rules saved", `Minimum severity: ${updated.min_severity}`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save notification settings");
+      notify("Save failed", err instanceof ApiError ? err.message : "Error", true);
     } finally {
       setSaving(false);
     }
@@ -81,215 +109,250 @@ export function AlertsPage() {
     if (!token || !activeOrg) return;
     setTesting(true);
     try {
-      await api.sendTestAlert(token, activeOrg.id);
-      notify("Test Alert Dispatched", "Check delivery audit log below for channel outcomes");
-      await loadData();
+      const dispatched = await api.sendTestAlert(token, activeOrg.id);
+      setLogs((prev) => [...dispatched, ...prev].slice(0, 50));
+      notify("Test alert dispatched", `${dispatched.length} delivery attempt(s) logged`);
     } catch (err) {
-      notify("Test Failed", err instanceof ApiError ? err.message : "Failed to dispatch test", true);
+      notify("Test failed", err instanceof ApiError ? err.message : "Error", true);
     } finally {
       setTesting(false);
     }
   };
 
-  if (loading && !settings) {
-    return <div className="card">Loading notification settings...</div>;
-  }
+  const logColumns: ColumnDef<AlertDeliveryLog>[] = [
+    {
+      key: "channel",
+      header: "Channel",
+      render: (l) => <Badge>{l.channel}</Badge>,
+    },
+    {
+      key: "recipient",
+      header: "Recipient",
+      render: (l) => <span className="mono snl-text-xs">{l.recipient}</span>,
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (l) => (
+        <Badge tone={l.status === "sent" ? "ok" : l.status === "failed" ? "critical" : "medium"}>
+          {l.status}
+        </Badge>
+      ),
+    },
+    {
+      key: "detail",
+      header: "Detail",
+      wrap: true,
+      render: (l) => <span className="snl-text-xs snl-muted">{l.detail}</span>,
+    },
+    {
+      key: "created_at",
+      header: "Timestamp",
+      render: (l) => <RelativeTime value={l.created_at} className="snl-text-xs snl-muted" />,
+    },
+  ];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+    <div className="snl-stack-lg">
+      <div className="snl-page-header">
         <div>
-          <h1 style={{ fontSize: "1.35rem", fontWeight: 700 }}>Real-Time Alert Settings</h1>
-          <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>
-            Configure per-organization SMTP email and Telegram Bot notifications
+          <h1 className="snl-page-title">Alert rules</h1>
+          <p className="snl-page-subtitle">
+            Configure Email/Telegram dispatch channels, severity thresholds, and audit logs.
           </p>
         </div>
         {canWrite && (
-          <button type="button" className="btn" disabled={testing} onClick={() => void handleTest()}>
-            <Sparkles size={15} aria-hidden="true" />
-            {testing ? "Sending..." : "Send Test Alert"}
-          </button>
+          <div className="snl-page-actions">
+            <Button loading={testing} onClick={() => void handleTest()}>
+              <Send size={14} strokeWidth={1.5} />
+              <span>Send test alert</span>
+            </Button>
+          </div>
         )}
       </div>
 
-      {error && (
-        <div className="card" role="alert" style={{ color: "#fca5a5" }}>
-          {error}
+      {loading || !draft || !settings ? (
+        <SkeletonTable rows={5} />
+      ) : (
+        <div className="snl-settings-layout">
+          <nav className="snl-subnav" aria-label="Alert rule sections">
+            <button
+              type="button"
+              className={`snl-subnav-item ${section === "channels" ? "is-active" : ""}`.trim()}
+              onClick={() => setSection("channels")}
+            >
+              <Bell size={15} strokeWidth={1.5} />
+              <span>Channels</span>
+            </button>
+            <button
+              type="button"
+              className={`snl-subnav-item ${section === "routing" ? "is-active" : ""}`.trim()}
+              onClick={() => setSection("routing")}
+            >
+              <SlidersHorizontal size={15} strokeWidth={1.5} />
+              <span>Severity routing</span>
+            </button>
+            <button
+              type="button"
+              className={`snl-subnav-item ${section === "logs" ? "is-active" : ""}`.trim()}
+              onClick={() => setSection("logs")}
+            >
+              <ListChecks size={15} strokeWidth={1.5} />
+              <span>Delivery log ({logs.length})</span>
+            </button>
+          </nav>
+
+          <div className="snl-stack-md">
+            {section === "channels" && (
+              <div className="snl-stack-md">
+                <Card
+                  title="Email notifications (SMTP)"
+                  meta="Send immediate incident summaries to SOC recipients"
+                  actions={
+                    <div className="snl-row">
+                      {!settings.smtp_server_configured && (
+                        <Badge tone="medium">
+                          <AlertCircle size={12} strokeWidth={1.75} />
+                          Audit-only (no SMTP host)
+                        </Badge>
+                      )}
+                      <Switch
+                        ariaLabel="Enable email alerts"
+                        disabled={!canWrite}
+                        checked={draft.email_enabled}
+                        onCheckedChange={(v) => setDraft({ ...draft, email_enabled: v })}
+                      />
+                    </div>
+                  }
+                >
+                  <div className="snl-field">
+                    <label htmlFor="email-recipients" className="snl-label">
+                      Recipient addresses (comma-separated)
+                    </label>
+                    <input
+                      id="email-recipients"
+                      className="snl-input"
+                      disabled={!canWrite || !draft.email_enabled}
+                      value={draft.recipientsText}
+                      onChange={(e) => setDraft({ ...draft, recipientsText: e.target.value })}
+                      placeholder="soc@company.io, ciso@company.io"
+                    />
+                  </div>
+                </Card>
+
+                <Card
+                  title="Telegram bot webhook"
+                  meta="Push real-time containment messages to a SOC chat channel"
+                  actions={
+                    <div className="snl-row">
+                      {!settings.telegram_server_configured && !settings.has_bot_token_override && (
+                        <Badge tone="neutral">No bot token</Badge>
+                      )}
+                      <Switch
+                        ariaLabel="Enable Telegram alerts"
+                        disabled={!canWrite}
+                        checked={draft.telegram_enabled}
+                        onCheckedChange={(v) => setDraft({ ...draft, telegram_enabled: v })}
+                      />
+                    </div>
+                  }
+                >
+                  <div className="snl-split-2">
+                    <div className="snl-field">
+                      <label htmlFor="tg-chat" className="snl-label">
+                        Chat ID
+                      </label>
+                      <input
+                        id="tg-chat"
+                        className="snl-input mono"
+                        disabled={!canWrite || !draft.telegram_enabled}
+                        value={draft.telegram_chat_id}
+                        onChange={(e) => setDraft({ ...draft, telegram_chat_id: e.target.value })}
+                        placeholder="-100192837465"
+                      />
+                    </div>
+                    <div className="snl-field">
+                      <label htmlFor="tg-token" className="snl-label">
+                        Bot token override (optional)
+                      </label>
+                      <input
+                        id="tg-token"
+                        type="password"
+                        className="snl-input mono"
+                        disabled={!canWrite || !draft.telegram_enabled}
+                        value={draft.botToken}
+                        onChange={(e) => setDraft({ ...draft, botToken: e.target.value })}
+                        placeholder={settings.has_bot_token_override ? "•••••••• (configured)" : "Leave blank to use server token"}
+                      />
+                    </div>
+                  </div>
+                </Card>
+              </div>
+            )}
+
+            {section === "routing" && (
+              <Card
+                title="Severity threshold"
+                meta="Only incidents meeting or exceeding this severity dispatch external alerts"
+              >
+                <div className="snl-row-between">
+                  <div className="snl-stack-xs">
+                    <span className="snl-text-sm">Minimum alert severity</span>
+                    <span className="snl-text-xs snl-muted">
+                      Score bands: Low (0–39), Medium (40–69), High (70–89), Critical (90–100).
+                    </span>
+                  </div>
+                  <Select
+                    ariaLabel="Minimum alert severity"
+                    value={draft.min_severity}
+                    onValueChange={(v) =>
+                      canWrite && setDraft({ ...draft, min_severity: v as SeverityType })
+                    }
+                    options={[
+                      { value: "low", label: "Low (0+)" },
+                      { value: "medium", label: "Medium (40+)" },
+                      { value: "high", label: "High (70+)" },
+                      { value: "critical", label: "Critical (90+)" },
+                    ]}
+                  />
+                </div>
+              </Card>
+            )}
+
+            {section === "logs" && (
+              <DataTable
+                data={logs}
+                columns={logColumns}
+                rowKey={(l) => l.id}
+                emptyState={
+                  <EmptyState
+                    title="No alert deliveries logged"
+                    description="Click Send test alert or trigger an incident to inspect dispatch records."
+                  />
+                }
+              />
+            )}
+
+            {isDirty && canWrite && (
+              <div className="snl-unsaved-bar" role="region" aria-label="Unsaved changes">
+                <span className="snl-text-sm">You have unsaved alert configuration changes.</span>
+                <div className="snl-row">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => settings && setDraft(hydrateDraft(settings))}
+                  >
+                    Discard
+                  </Button>
+                  <Button size="sm" variant="primary" loading={saving} onClick={() => void handleSave()}>
+                    Save changes
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
-
-      <form onSubmit={handleSave} className="two-col-grid">
-        <section className="card" style={{ display: "flex", flexDirection: "column", gap: "0.9rem" }}>
-          <div className="card-header" style={{ marginBlockEnd: 0 }}>
-            <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <Mail size={16} color="var(--accent-primary)" aria-hidden="true" />
-              Email Alerts (SMTP)
-            </h2>
-            <span className={`badge ${settings?.smtp_server_configured ? "badge-online" : "badge-medium"}`}>
-              {settings?.smtp_server_configured ? "SMTP Ready" : "SMTP Env Unset"}
-            </span>
-          </div>
-
-          <label style={{ display: "flex", alignItems: "center", gap: "0.55rem", cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              checked={emailEnabled}
-              disabled={!canWrite}
-              onChange={(e) => setEmailEnabled(e.target.checked)}
-            />
-            <span>Enable email notifications for incidents</span>
-          </label>
-
-          <div className="field-group">
-            <label htmlFor="email-recipients" className="field-label">
-              Recipient Emails (comma-separated)
-            </label>
-            <input
-              id="email-recipients"
-              className="input"
-              disabled={!canWrite}
-              placeholder="soc@acme.sec, ciso@acme.sec"
-              value={recipientsText}
-              onChange={(e) => setRecipientsText(e.target.value)}
-            />
-          </div>
-
-          <div className="field-group">
-            <label htmlFor="min-severity" className="field-label">
-              Minimum Incident Severity
-            </label>
-            <select
-              id="min-severity"
-              className="select"
-              disabled={!canWrite}
-              value={minSeverity}
-              onChange={(e) => setMinSeverity(e.target.value as SeverityType)}
-            >
-              <option value="low">Low and above</option>
-              <option value="medium">Medium and above</option>
-              <option value="high">High and above</option>
-              <option value="critical">Critical only</option>
-            </select>
-          </div>
-        </section>
-
-        <section className="card" style={{ display: "flex", flexDirection: "column", gap: "0.9rem" }}>
-          <div className="card-header" style={{ marginBlockEnd: 0 }}>
-            <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <Send size={16} color="var(--accent-primary)" aria-hidden="true" />
-              Telegram Bot Alerts
-            </h2>
-            <span className={`badge ${settings?.telegram_server_configured || settings?.has_bot_token_override ? "badge-online" : "badge-medium"}`}>
-              {settings?.telegram_server_configured || settings?.has_bot_token_override
-                ? "Bot Configured"
-                : "Token Env Unset"}
-            </span>
-          </div>
-
-          <label style={{ display: "flex", alignItems: "center", gap: "0.55rem", cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              checked={telegramEnabled}
-              disabled={!canWrite}
-              onChange={(e) => setTelegramEnabled(e.target.checked)}
-            />
-            <span>Enable instant Telegram alerts</span>
-          </label>
-
-          <div className="field-group">
-            <label htmlFor="telegram-chat" className="field-label">
-              Telegram Chat ID
-            </label>
-            <input
-              id="telegram-chat"
-              className="input mono"
-              disabled={!canWrite}
-              placeholder="e.g., -1001234567890"
-              value={telegramChatId}
-              onChange={(e) => setTelegramChatId(e.target.value)}
-            />
-          </div>
-
-          <div className="field-group">
-            <label htmlFor="telegram-token" className="field-label">
-              Org Bot Token Override (optional)
-            </label>
-            <input
-              id="telegram-token"
-              type="password"
-              className="input mono"
-              disabled={!canWrite}
-              placeholder={settings?.has_bot_token_override ? "•••••••• (saved; enter to replace)" : "Uses server SENTINEL_TELEGRAM_BOT_TOKEN if blank"}
-              value={botTokenOverride}
-              onChange={(e) => setBotTokenOverride(e.target.value)}
-            />
-          </div>
-
-          {canWrite && (
-            <div style={{ marginBlockStart: "auto", display: "flex", justifyContent: "flex-end" }}>
-              <button type="submit" className="btn btn-primary" disabled={saving}>
-                {saving ? "Saving..." : "Save Alert Settings"}
-              </button>
-            </div>
-          )}
-        </section>
-      </form>
-
-      <section className="card">
-        <div className="card-header">
-          <h2 className="card-title">Recent Alert Delivery Audit Log</h2>
-          <Bell size={16} color="var(--text-secondary)" aria-hidden="true" />
-        </div>
-        {logs.length === 0 ? (
-          <p style={{ color: "var(--text-secondary)" }}>No outbound alert dispatches logged yet.</p>
-        ) : (
-          <div tabIndex={0} role="region" aria-labelledby="logs-table-caption" className="table-wrapper scroller">
-            <table className="soc-table">
-              <caption id="logs-table-caption">Outbound alert delivery attempts</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Time</th>
-                  <th scope="col">Channel</th>
-                  <th scope="col">Recipient</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Detail</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.map((l) => (
-                  <tr key={l.id}>
-                    <td data-label="Time" className="mono" style={{ fontSize: "0.79rem" }}>
-                      {new Date(l.created_at).toLocaleString()}
-                    </td>
-                    <td data-label="Channel">
-                      <span className="badge badge-low">{l.channel}</span>
-                    </td>
-                    <td data-label="Recipient" className="mono" style={{ fontSize: "0.8rem" }}>
-                      {l.recipient}
-                    </td>
-                    <td data-label="Status">
-                      <span
-                        className={`badge ${
-                          l.status === "sent"
-                            ? "badge-online"
-                            : l.status === "failed"
-                            ? "badge-alert"
-                            : "badge-medium"
-                        }`}
-                      >
-                        {l.status}
-                      </span>
-                    </td>
-                    <td data-label="Detail" style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-                      {l.detail}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
     </div>
   );
 }

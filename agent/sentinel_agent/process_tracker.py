@@ -91,6 +91,8 @@ class ProcessTracker:
 
         best_io_candidate: Optional[Tuple[int, ProcessInfo]] = None
         cmdline_candidate: Optional[ProcessInfo] = None
+        open_file_candidate: Optional[ProcessInfo] = None
+        shell_names = {"bash", "bash.exe", "sh", "sh.exe", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe"}
 
         for proc in psutil.process_iter(["pid", "name", "cmdline", "io_counters"]):
             if proc.pid in excluded or proc.pid <= 4:
@@ -101,9 +103,15 @@ class ProcessTracker:
 
             # 1. Fast command-line correlation (e.g. simulator or script targeting watched folder)
             cmd_lower = info.cmdline.lower()
-            if "sentinel_agent" in cmd_lower and "simulate" in cmd_lower:
-                cmdline_candidate = info
-            elif root_name and root_name in cmd_lower and "sentinel_agent.cli run" not in cmd_lower and "run_demo.py" not in cmd_lower:
+            if ("sentinel_agent" in cmd_lower or "sentinel.py" in cmd_lower) and "simulate" in cmd_lower:
+                sim_info = ProcessInfo(
+                    pid=info.pid,
+                    name="python sentinel.py simulate",
+                    cmdline=info.cmdline,
+                )
+                self._last_match = (now_mono, sim_info)
+                return sim_info
+            if root_name and root_name in cmd_lower and "sentinel_agent.cli run" not in cmd_lower and "run_demo.py" not in cmd_lower:
                 if cmdline_candidate is None:
                     cmdline_candidate = info
 
@@ -126,8 +134,11 @@ class ProcessTracker:
                     for opened in proc.open_files():
                         op_lower = opened.path.lower()
                         if op_lower == resolved_target or resolved_root in op_lower:
-                            self._last_match = (now_mono, info)
-                            return info
+                            if info.name.lower() not in shell_names:
+                                self._last_match = (now_mono, info)
+                                return info
+                            if open_file_candidate is None:
+                                open_file_candidate = info
                 except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, OSError):
                     pass
 
@@ -135,9 +146,26 @@ class ProcessTracker:
             self._last_match = (now_mono, cmdline_candidate)
             return cmdline_candidate
 
+        if open_file_candidate is not None:
+            label = (
+                f"{open_file_candidate.name} (attributed: parent shell)"
+                if open_file_candidate.name.lower() in shell_names
+                else open_file_candidate.name
+            )
+            chosen = ProcessInfo(pid=open_file_candidate.pid, name=label, cmdline=open_file_candidate.cmdline)
+            self._last_match = (now_mono, chosen)
+            return chosen
+
         if best_io_candidate is not None:
-            self._last_match = (now_mono, best_io_candidate[1])
-            return best_io_candidate[1]
+            io_info = best_io_candidate[1]
+            if io_info.name.lower() in shell_names:
+                io_info = ProcessInfo(
+                    pid=io_info.pid,
+                    name=f"{io_info.name} (attributed: parent shell)",
+                    cmdline=io_info.cmdline,
+                )
+            self._last_match = (now_mono, io_info)
+            return io_info
 
         if self._last_match is not None:
             ts, cached = self._last_match

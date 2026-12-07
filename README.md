@@ -61,15 +61,30 @@ flowchart LR
 
 ---
 
-## Risk Level Thresholds
+## SOC Dashboard Screenshots
 
-Every 5-second behavioural window receives a `0–100` risk score and an explicit risk level (`Low`, `Medium`, `High`) documented in `agent/sentinel_agent/detector.py`:
+All screens use a unified 4-tier severity scale (`Low`, `Medium`, `High`, `Critical`), live WebSocket streaming, and responsive layouts (`Overview`, `Incidents`, `Machines`, `Model`, `Alert rules`, `Attack simulation`, `Team`).
 
-| Risk Level | Score Range | Meaning & Action |
+| Overview | Incidents Drawer |
+| --- | --- |
+| ![Sentinel Overview](docs/img/overview.png) | ![Sentinel Incident Drawer](docs/img/incident-drawer.png) |
+
+| Model Evaluation | Attack Simulation |
+| --- | --- |
+| ![Sentinel Model](docs/img/model.png) | ![Sentinel Attack Simulation](docs/img/simulation.png) |
+
+---
+
+## Severity & Risk Scale
+
+Every 5-second behavioural window receives a `0–100` risk score mapped consistently across backend, endpoint agent, and dashboard UI:
+
+| Severity | Score Range | Meaning & Action |
 | --- | --- | --- |
-| **Low** | `0 – 34` | Normal office, IDE, or baseline file activity; no alerts triggered. |
-| **Medium** | `35 – 69` | Borderline or single-layer anomaly (e.g., isolated warning); logged for analyst review. |
-| **High** | `70 – 100` | Confirmed ransomware-like behaviour (rapid `.locked`/`.encrypted` renames + high entropy, ransom note + burst, or both layers firing). Triggers instant SOC alert popup, local Tkinter popup, folder read-only lock, clean-file backup, and one-click **Stop Process**. |
+| **Low** | `0 – 39` | Normal office, IDE, or baseline file activity; no alerts triggered. |
+| **Medium** | `40 – 69` | Borderline or single-layer anomaly (e.g., isolated warning); logged for analyst review. |
+| **High** | `70 – 89` | Strong ransomware indicators; fires SOC alert and local containment actions. |
+| **Critical** | `90 – 100` | Multi-layer detection or mass high-entropy rename + ransom note burst; triggers immediate containment, read-only folder lock, clean backup, and one-click **Stop Process**. |
 
 ---
 
@@ -126,7 +141,7 @@ Interactive OpenAPI/Swagger documentation is available at `/docs`.
 | **Organizations** | `GET/POST /organizations`, `GET/POST/PATCH/DELETE /organizations/members` | JWT + Org RBAC |
 | **Enrollment Keys** | `GET/POST /enrollment-keys`, `POST /enrollment-keys/{id}/revoke` | JWT (Owner/Admin) |
 | **Agents** | `POST /agents/enroll`, `POST /agents/heartbeat`, `GET/POST /agents/commands`, `POST /agents/{id}/backup`, `POST /agents/{id}/restore-sandbox` | Enrollment Key / Agent API Key / JWT |
-| **Telemetry** | `POST /telemetry` | Agent API Key (`X-Agent-API-Key`) |
+| **Telemetry** | `GET /telemetry?window=1m\|15m\|1h`, `POST /telemetry` | JWT / Agent API Key (`X-Agent-API-Key`) |
 | **Incidents** | `GET /incidents`, `GET /incidents/export` (CSV), `PATCH /incidents/{id}`, `POST /incidents/{id}/stop-process`, `POST /incidents/{id}/backup` | JWT + Org RBAC |
 | **Stats & Models** | `GET /stats`, `GET /models/latest`, `GET /models/{version}/download`, `GET /models/confusion-matrix`, `GET /models/feature-importance` | JWT / Agent API Key |
 | **Live Stream** | `WS /api/v1/ws?token=...&org_id=...` | JWT + Org Membership |

@@ -13,6 +13,7 @@ import type {
   SeverityType,
   StatsOverview,
   TeamMember,
+  TelemetrySampleRecord,
   UserProfile,
 } from "./types";
 
@@ -120,6 +121,19 @@ export const api = {
 
   getStats: (token: string, orgId: string, days = 7) =>
     request<StatsOverview>(`/stats?days=${days}`, {}, token, orgId),
+
+  listTelemetry: (
+    token: string,
+    orgId: string,
+    params: { window?: "1m" | "15m" | "1h"; agent_id?: string; limit?: number } = {}
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.window) qs.set("window", params.window);
+    if (params.agent_id) qs.set("agent_id", params.agent_id);
+    if (params.limit) qs.set("limit", String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<TelemetrySampleRecord[]>(`/telemetry${suffix}`, {}, token, orgId);
+  },
 
   listAgents: (token: string, orgId: string) =>
     request<Agent[]>("/agents", {}, token, orgId),

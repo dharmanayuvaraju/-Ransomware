@@ -1,339 +1,476 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Archive, Copy, KeyRound, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import {
+  Archive,
+  KeyRound,
+  Laptop,
+  MoreHorizontal,
+  Plus,
+  RotateCcw,
+  Terminal,
+  Trash2,
+} from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type { Agent, EnrollmentKey } from "../api/types";
-import { Modal } from "../components/Modal";
-import { AgentStatusBadge } from "../components/StatusBadge";
 import { useAuth } from "../context/AuthContext";
 import { useLiveEvents } from "../context/LiveEventsContext";
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  CopyButton,
+  DataTable,
+  Dialog,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  EmptyState,
+  IconButton,
+  RelativeTime,
+  SkeletonTable,
+  StatusDot,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  TruncatedPath,
+  type ColumnDef,
+} from "../ui";
+import { formatSecondsAge } from "../utils/format";
 
 export function AgentsPage() {
   const { token, activeOrg, canWrite } = useAuth();
   const { events, notify } = useLiveEvents();
+
   const [agents, setAgents] = useState<Agent[]>([]);
   const [keys, setKeys] = useState<EnrollmentKey[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const [keyModalOpen, setKeyModalOpen] = useState(false);
-  const [keyLabel, setKeyLabel] = useState("");
+  const [createKeyOpen, setCreateKeyOpen] = useState(false);
+  const [newKeyLabel, setNewKeyLabel] = useState("Production endpoint batch");
   const [createdKey, setCreatedKey] = useState<EnrollmentKey | null>(null);
   const [creatingKey, setCreatingKey] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<Agent | null>(null);
+  const [confirmRevoke, setConfirmRevoke] = useState<EnrollmentKey | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const loadAll = useCallback(async () => {
+  const loadData = useCallback(async () => {
     if (!token || !activeOrg) return;
-    setError("");
     try {
-      const [ag, ek] = await Promise.all([
+      const [agRows, keyRows] = await Promise.all([
         api.listAgents(token, activeOrg.id),
         api.listEnrollmentKeys(token, activeOrg.id),
       ]);
-      setAgents(ag);
-      setKeys(ek);
+      setAgents(agRows);
+      setKeys(keyRows);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load machines");
+      notify("Failed to load machines", err instanceof ApiError ? err.message : "Error", true);
     } finally {
       setLoading(false);
     }
-  }, [token, activeOrg]);
+  }, [token, activeOrg, notify]);
 
   useEffect(() => {
-    setLoading(true);
-    void loadAll();
-  }, [loadAll]);
-
-  useEffect(() => {
-    if (events.length === 0) return;
-    const t = events[0].type;
-    if (t.startsWith("agent.") || t.startsWith("incident.")) {
-      void loadAll();
-    }
-  }, [events, loadAll]);
+    void loadData();
+  }, [loadData, events]);
 
   const handleCreateKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token || !activeOrg || !keyLabel.trim()) return;
+    if (!token || !activeOrg || !newKeyLabel.trim()) return;
     setCreatingKey(true);
     try {
-      const res = await api.createEnrollmentKey(token, activeOrg.id, keyLabel.trim());
+      const res = await api.createEnrollmentKey(token, activeOrg.id, newKeyLabel.trim());
       setCreatedKey(res);
-      setKeyLabel("");
-      await loadAll();
+      setKeys((prev) => [res, ...prev]);
+      notify("Enrollment key minted", res.label);
     } catch (err) {
-      notify("Error", err instanceof ApiError ? err.message : "Failed to generate key", true);
+      notify("Create key failed", err instanceof ApiError ? err.message : "Error", true);
     } finally {
       setCreatingKey(false);
     }
   };
 
-  const handleRevokeKey = async (keyId: string) => {
+  const handleAgentAction = async (
+    kind: "backup" | "restore" | "reset",
+    agent: Agent
+  ) => {
     if (!token || !activeOrg) return;
-    await api.revokeEnrollmentKey(token, activeOrg.id, keyId);
-    notify("Key Revoked", "Enrollment key can no longer register new hosts");
-    await loadAll();
+    try {
+      if (kind === "backup") {
+        await api.backupAgentFolder(token, activeOrg.id, agent.id);
+        notify("Backup queued", `Backup requested on ${agent.hostname}`);
+      } else if (kind === "restore") {
+        await api.restoreAgentSandbox(token, activeOrg.id, agent.id);
+        notify("Restore queued", `Sandbox restore sent to ${agent.hostname}`);
+      } else {
+        await api.resetAgentStatus(token, activeOrg.id, agent.id);
+        notify("Status reset", `${agent.hostname} marked online`);
+        void loadData();
+      }
+    } catch (err) {
+      notify("Action failed", err instanceof ApiError ? err.message : "Error", true);
+    }
   };
 
-  const handleResetAgent = async (agentId: string) => {
-    if (!token || !activeOrg) return;
-    await api.resetAgentStatus(token, activeOrg.id, agentId);
-    notify("Host Status Cleared", "Endpoint returned to online state");
-    await loadAll();
-  };
+  const onlineCount = agents.filter((a) => a.status === "online").length;
+  const alertCount = agents.filter((a) => a.status === "alert").length;
+  const offlineCount = agents.filter((a) => a.status === "offline").length;
 
-  const handleDeleteAgent = async (agentId: string, hostname: string) => {
-    if (!token || !activeOrg) return;
-    await api.deleteAgent(token, activeOrg.id, agentId);
-    notify("Agent Removed", `${hostname} removed from fleet`);
-    await loadAll();
-  };
+  const machineColumns: ColumnDef<Agent>[] = [
+    {
+      key: "hostname",
+      header: "Machine",
+      sortable: true,
+      sortValue: (a) => a.hostname,
+      render: (a) => {
+        const ageSec = formatSecondsAge(a.last_heartbeat_at);
+        const isStale = a.status === "online" && ageSec > 60;
+        const dotTone =
+          a.status === "alert"
+            ? "critical"
+            : a.status === "offline"
+            ? "muted"
+            : isStale
+            ? "medium"
+            : "ok";
+        return (
+          <div className="snl-row">
+            <StatusDot tone={dotTone} pulse={a.status === "alert"} />
+            <div className="snl-stack-xs">
+              <span className="mono snl-text-sm snl-fw-medium">
+                {a.hostname}
+              </span>
+              <span className="snl-text-xs snl-muted">{a.os}</span>
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      key: "status",
+      header: "Status",
+      sortable: true,
+      sortValue: (a) => a.status,
+      render: (a) => {
+        const ageSec = formatSecondsAge(a.last_heartbeat_at);
+        const isStale = a.status === "online" && ageSec > 60;
+        if (a.status === "alert") return <Badge tone="critical" dot pulse>Alert</Badge>;
+        if (a.status === "offline") return <Badge>Offline</Badge>;
+        if (isStale) return <Badge tone="medium" dot>Stale</Badge>;
+        return <Badge tone="ok" dot>Online</Badge>;
+      },
+    },
+    {
+      key: "watched_path",
+      header: "Watched folder",
+      render: (a) => <TruncatedPath path={a.watched_path} maxLength={38} />,
+    },
+    {
+      key: "model",
+      header: "Model",
+      render: (a) => <span className="mono snl-text-xs snl-muted">{a.model_version}</span>,
+    },
+    {
+      key: "heartbeat",
+      header: "Heartbeat",
+      sortable: true,
+      sortValue: (a) => new Date(a.last_heartbeat_at).getTime(),
+      render: (a) => {
+        const isStale = formatSecondsAge(a.last_heartbeat_at) > 60;
+        return (
+          <RelativeTime
+            value={a.last_heartbeat_at}
+            className={`snl-text-xs ${isStale ? "snl-dot-medium" : "snl-muted"}`}
+          />
+        );
+      },
+    },
+    {
+      key: "incidents",
+      header: "Open",
+      sortable: true,
+      sortValue: (a) => a.open_incidents,
+      render: (a) => (
+        <span className="mono snl-text-xs">{a.open_incidents}</span>
+      ),
+    },
+    {
+      key: "actions",
+      header: "",
+      render: (a) =>
+        canWrite ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton size="sm" aria-label={`Actions for ${a.hostname}`}>
+                <MoreHorizontal size={15} strokeWidth={1.5} />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => void handleAgentAction("backup", a)}>
+                <Archive size={13} strokeWidth={1.5} />
+                <span>Backup protected folder</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void handleAgentAction("restore", a)}>
+                <RotateCcw size={13} strokeWidth={1.5} />
+                <span>Restore sandbox</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void handleAgentAction("reset", a)}>
+                <Terminal size={13} strokeWidth={1.5} />
+                <span>Reset alert status</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem danger onSelect={() => setConfirmDelete(a)}>
+                <Trash2 size={13} strokeWidth={1.5} />
+                <span>Remove machine</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null,
+    },
+  ];
 
-  const handleBackupAgent = async (agentId: string, hostname: string) => {
-    if (!token || !activeOrg) return;
-    await api.backupAgentFolder(token, activeOrg.id, agentId);
-    notify("Backup Queued", `Backing up clean files on ${hostname}`);
-  };
-
-  const copyText = (txt: string) => {
-    void navigator.clipboard.writeText(txt);
-    notify("Copied", "Copied to clipboard");
-  };
+  const keyColumns: ColumnDef<EnrollmentKey>[] = [
+    {
+      key: "label",
+      header: "Label",
+      render: (k) => <span className="snl-text-sm">{k.label}</span>,
+    },
+    {
+      key: "prefix",
+      header: "Key prefix",
+      render: (k) => <span className="mono snl-text-xs snl-muted">{k.key_prefix}...</span>,
+    },
+    {
+      key: "used",
+      header: "Enrolled",
+      render: (k) => <span className="mono snl-text-xs">{k.used_count}</span>,
+    },
+    {
+      key: "status",
+      header: "State",
+      render: (k) => (k.revoked ? <Badge tone="critical">Revoked</Badge> : <Badge tone="ok">Active</Badge>),
+    },
+    {
+      key: "created",
+      header: "Created",
+      render: (k) => <RelativeTime value={k.created_at} className="snl-text-xs snl-muted" />,
+    },
+    {
+      key: "revoke",
+      header: "",
+      render: (k) =>
+        canWrite && !k.revoked ? (
+          <Button size="sm" variant="danger" onClick={() => setConfirmRevoke(k)}>
+            Revoke
+          </Button>
+        ) : null,
+    },
+  ];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+    <div className="snl-stack-lg">
+      <div className="snl-page-header">
         <div>
-          <h1 style={{ fontSize: "1.35rem", fontWeight: 700 }}>Protected Machines & Enrollment</h1>
-          <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>
-            Enrolled endpoints streaming 5-second behavioural telemetry windows
+          <h1 className="snl-page-title">Machines</h1>
+          <p className="snl-page-subtitle">
+            Monitor enrolled endpoint agents, heartbeat health, and onboarding tokens.
           </p>
         </div>
-        <div style={{ display: "flex", gap: "0.6rem" }}>
-          <button type="button" className="btn" onClick={() => void loadAll()}>
-            <RefreshCw size={15} aria-hidden="true" />
-            Refresh
-          </button>
-          {canWrite && (
-            <button
-              type="button"
-              className="btn btn-primary"
+        {canWrite && (
+          <div className="snl-page-actions">
+            <Button
+              variant="primary"
               onClick={() => {
                 setCreatedKey(null);
-                setKeyModalOpen(true);
+                setCreateKeyOpen(true);
               }}
             >
-              <Plus size={15} aria-hidden="true" />
-              Enroll New Machine
-            </button>
-          )}
+              <Plus size={15} strokeWidth={1.75} />
+              <span>Create enrollment key</span>
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* 4-cell Segmented Bar */}
+      <div className="snl-segmented-bar">
+        <div className="snl-seg-cell">
+          <span className="snl-seg-label">Total machines</span>
+          <span className="snl-seg-value">{agents.length}</span>
+        </div>
+        <div className="snl-seg-cell">
+          <span className="snl-seg-label">
+            <StatusDot tone="ok" /> Online
+          </span>
+          <span className="snl-seg-value">{onlineCount}</span>
+        </div>
+        <div className="snl-seg-cell">
+          <span className="snl-seg-label">
+            <StatusDot tone="critical" pulse={alertCount > 0} /> Alert
+          </span>
+          <span className="snl-seg-value">{alertCount}</span>
+        </div>
+        <div className="snl-seg-cell">
+          <span className="snl-seg-label">
+            <StatusDot tone="muted" /> Offline
+          </span>
+          <span className="snl-seg-value">{offlineCount}</span>
         </div>
       </div>
 
-      {error && (
-        <div className="card" role="alert" style={{ color: "#fca5a5" }}>
-          {error}
-        </div>
-      )}
+      <Tabs defaultValue="fleet" className="snl-stack-md">
+        <TabsList>
+          <TabsTrigger value="fleet">Fleet ({agents.length})</TabsTrigger>
+          <TabsTrigger value="keys">Enrollment keys ({keys.length})</TabsTrigger>
+        </TabsList>
 
-      <section className="card">
-        <div className="card-header">
-          <h2 className="card-title">Fleet Endpoints ({agents.length})</h2>
-        </div>
+        <TabsContent value="fleet">
+          {loading ? (
+            <SkeletonTable rows={6} />
+          ) : (
+            <DataTable
+              data={agents}
+              columns={machineColumns}
+              rowKey={(a) => a.id}
+              emptyState={
+                <EmptyState
+                  icon={<Laptop size={24} strokeWidth={1.5} />}
+                  title="No machines enrolled"
+                  description="Mint an enrollment key and register an endpoint agent."
+                />
+              }
+            />
+          )}
+        </TabsContent>
 
-        {loading && agents.length === 0 ? (
-          <p style={{ color: "var(--text-secondary)" }}>Loading fleet inventory...</p>
-        ) : agents.length === 0 ? (
-          <p style={{ color: "var(--text-secondary)" }}>
-            No endpoints enrolled yet. Generate an enrollment key to onboard a machine.
-          </p>
-        ) : (
-          <div tabIndex={0} role="region" aria-labelledby="agents-table-caption" className="table-wrapper scroller">
-            <table className="soc-table">
-              <caption id="agents-table-caption">
-                Enrolled endpoint agents for {activeOrg?.name}
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Hostname</th>
-                  <th scope="col">OS</th>
-                  <th scope="col">Watched Path</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Last Heartbeat</th>
-                  {canWrite && <th scope="col">Actions</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {agents.map((ag) => (
-                  <tr key={ag.id}>
-                    <td data-label="Hostname">
-                      <div className="mono" style={{ fontWeight: 600 }}>
-                        {ag.hostname}
-                      </div>
-                      <div className="mono" style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>
-                        {ag.api_key_prefix}... • agent v{ag.agent_version} • model {ag.model_version}
-                      </div>
-                    </td>
-                    <td data-label="OS">{ag.os}</td>
-                    <td data-label="Watched Path">
-                      <span className="mono" style={{ fontSize: "0.8rem" }}>
-                        {ag.watched_path}
-                      </span>
-                    </td>
-                    <td data-label="Status">
-                      <AgentStatusBadge status={ag.status} />
-                    </td>
-                    <td data-label="Last Heartbeat">
-                      <span className="mono" style={{ fontSize: "0.8rem" }}>
-                        {new Date(ag.last_heartbeat_at).toLocaleString()}
-                      </span>
-                    </td>
-                    {canWrite && (
-                      <td data-label="Actions">
-                        <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-                          <button
-                            type="button"
-                            className="btn"
-                            onClick={() => void handleBackupAgent(ag.id, ag.hostname)}
-                          >
-                            <Archive size={14} aria-hidden="true" />
-                            Backup Now
-                          </button>
-                          {ag.status === "alert" && (
-                            <button
-                              type="button"
-                              className="btn"
-                              onClick={() => void handleResetAgent(ag.id)}
-                            >
-                              <ShieldCheck size={14} aria-hidden="true" />
-                              Clear Alert
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="btn btn-danger"
-                            aria-label={`Remove agent ${ag.hostname}`}
-                            onClick={() => void handleDeleteAgent(ag.id, ag.hostname)}
-                          >
-                            <Trash2 size={14} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+        <TabsContent value="keys">
+          <DataTable
+            data={keys}
+            columns={keyColumns}
+            rowKey={(k) => k.id}
+            emptyState={
+              <EmptyState
+                icon={<KeyRound size={24} strokeWidth={1.5} />}
+                title="No enrollment keys"
+                description="Generate a scoped token to enroll new endpoint agents."
+              />
+            }
+          />
+        </TabsContent>
+      </Tabs>
 
-      <section className="card">
-        <div className="card-header">
-          <h2 className="card-title">Enrollment Keys ({keys.length})</h2>
-          <KeyRound size={16} color="var(--text-secondary)" aria-hidden="true" />
-        </div>
-        {keys.length === 0 ? (
-          <p style={{ color: "var(--text-secondary)" }}>No enrollment keys created yet.</p>
-        ) : (
-          <div tabIndex={0} role="region" aria-labelledby="keys-table-caption" className="table-wrapper scroller">
-            <table className="soc-table">
-              <caption id="keys-table-caption">Organization agent enrollment keys</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Label</th>
-                  <th scope="col">Key Prefix</th>
-                  <th scope="col">Uses</th>
-                  <th scope="col">State</th>
-                  {canWrite && <th scope="col">Actions</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {keys.map((k) => (
-                  <tr key={k.id}>
-                    <td data-label="Label">{k.label}</td>
-                    <td data-label="Key Prefix">
-                      <span className="mono">{k.key_prefix}...</span>
-                    </td>
-                    <td data-label="Uses" className="mono">
-                      {k.used_count}
-                    </td>
-                    <td data-label="State">
-                      <span className={`badge ${k.revoked ? "badge-offline" : "badge-online"}`}>
-                        {k.revoked ? "Revoked" : "Active"}
-                      </span>
-                    </td>
-                    {canWrite && (
-                      <td data-label="Actions">
-                        {!k.revoked && (
-                          <button
-                            type="button"
-                            className="btn btn-danger"
-                            onClick={() => void handleRevokeKey(k.id)}
-                          >
-                            Revoke
-                          </button>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <Modal
-        open={keyModalOpen}
-        onClose={() => setKeyModalOpen(false)}
-        title="Generate Agent Enrollment Key"
+      <Dialog
+        open={createKeyOpen}
+        onOpenChange={setCreateKeyOpen}
+        title="Create enrollment key"
+        description="Agents use this key once during registration to obtain an individual API credential."
       >
         {!createdKey ? (
-          <form onSubmit={handleCreateKey} style={{ display: "flex", flexDirection: "column", gap: "0.9rem" }}>
-            <div className="field-group">
-              <label htmlFor="enroll-label" className="field-label">
-                Key Label / Environment
+          <form onSubmit={handleCreateKey} className="snl-stack-md">
+            <div className="snl-field">
+              <label htmlFor="key-label" className="snl-label">
+                Key label
               </label>
               <input
-                id="enroll-label"
-                className="input"
+                id="key-label"
+                className="snl-input"
                 required
-                minLength={2}
-                placeholder="e.g., Finance Workstations"
-                value={keyLabel}
-                onChange={(e) => setKeyLabel(e.target.value)}
-                autoFocus
+                value={newKeyLabel}
+                onChange={(e) => setNewKeyLabel(e.target.value)}
               />
             </div>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.6rem" }}>
-              <button type="button" className="btn" onClick={() => setKeyModalOpen(false)}>
-                Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={creatingKey}>
-                {creatingKey ? "Generating..." : "Create Key"}
-              </button>
+            <div className="snl-row-between">
+              <span />
+              <div className="snl-row">
+                <Button variant="ghost" onClick={() => setCreateKeyOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" loading={creatingKey}>
+                  Generate key
+                </Button>
+              </div>
             </div>
           </form>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
-            <p style={{ fontSize: "0.86rem", color: "#fbbf24" }}>
-              Copy this enrollment key now — it will not be shown in full again.
-            </p>
-            <div className="code-block">{createdKey.raw_key}</div>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => copyText(createdKey.raw_key || "")}
-            >
-              <Copy size={14} aria-hidden="true" />
-              Copy Key
-            </button>
-            <div className="field-label">Run on endpoint machine:</div>
-            <div className="code-block">
-              {`python -m sentinel_agent.cli enroll --server-url ${window.location.origin} --key ${createdKey.raw_key} --watch-path ./sandbox\npython -m sentinel_agent.cli run --server-url ${window.location.origin} --watch-path ./sandbox`}
+          <div className="snl-stack-md">
+            <div className="snl-card snl-card-raised snl-stack-xs">
+              <span className="snl-label">Secret enrollment token (copied once)</span>
+              <div className="snl-row-between">
+                <span className="mono snl-text-xs">{createdKey.raw_key}</span>
+                {createdKey.raw_key && <CopyButton value={createdKey.raw_key} label="Copy key" />}
+              </div>
+            </div>
+            <div className="snl-card snl-stack-xs">
+              <span className="snl-label">Quick enroll command</span>
+              <div className="snl-row-between">
+                <code className="mono snl-text-xs snl-muted">
+                  python sentinel.py enroll --key {createdKey.raw_key} --watch ./sandbox
+                </code>
+                <CopyButton
+                  value={`python sentinel.py enroll --key ${createdKey.raw_key} --watch ./sandbox`}
+                  label="Copy enroll command"
+                />
+              </div>
+            </div>
+            <div className="snl-row-between">
+              <span />
+              <Button variant="primary" onClick={() => setCreateKeyOpen(false)}>
+                Done
+              </Button>
             </div>
           </div>
         )}
-      </Modal>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDelete(null);
+        }}
+        title={`Remove ${confirmDelete?.hostname}?`}
+        description="Revokes this agent's API key and removes historical telemetry records associated with it."
+        confirmLabel="Remove machine"
+        loading={busy}
+        onConfirm={async () => {
+          if (!token || !activeOrg || !confirmDelete) return;
+          setBusy(true);
+          try {
+            await api.deleteAgent(token, activeOrg.id, confirmDelete.id);
+            setAgents((prev) => prev.filter((a) => a.id !== confirmDelete.id));
+            notify("Machine removed", confirmDelete.hostname);
+          } catch (err) {
+            notify("Delete failed", err instanceof ApiError ? err.message : "Error", true);
+          } finally {
+            setBusy(false);
+            setConfirmDelete(null);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmRevoke)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmRevoke(null);
+        }}
+        title={`Revoke enrollment key?`}
+        description={`New machines will no longer be able to enroll with "${confirmRevoke?.label}". Existing enrolled machines remain active.`}
+        confirmLabel="Revoke key"
+        loading={busy}
+        onConfirm={async () => {
+          if (!token || !activeOrg || !confirmRevoke) return;
+          setBusy(true);
+          try {
+            const updated = await api.revokeEnrollmentKey(token, activeOrg.id, confirmRevoke.id);
+            setKeys((prev) => prev.map((k) => (k.id === updated.id ? updated : k)));
+            notify("Key revoked", confirmRevoke.label);
+          } catch (err) {
+            notify("Revoke failed", err instanceof ApiError ? err.message : "Error", true);
+          } finally {
+            setBusy(false);
+            setConfirmRevoke(null);
+          }
+        }}
+      />
     </div>
   );
 }

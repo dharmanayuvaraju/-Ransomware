@@ -1,0 +1,2309 @@
+/* ==========================================================================
+   Sentinel SOC Design System & Application Styles
+   No inline styles; relies strictly on tokens.css CSS custom properties.
+   ========================================================================== */
+
+/* App Shell */
+.snl-shell {
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .snl-shell-initial {
+    animation: sentinelShellEnter var(--dur-shell) var(--ease-out) both;
+  }
+
+  .snl-page-enter {
+    animation: sentinelPageEnter var(--dur-enter) var(--ease-out) both;
+  }
+}
+
+.snl-sidebar {
+  width: var(--sidebar-width);
+  flex-shrink: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  transition: width 160ms var(--ease-out);
+  z-index: 20;
+}
+
+.snl-sidebar.is-collapsed {
+  width: var(--sidebar-collapsed);
+}
+
+.snl-sidebar-header {
+  height: var(--topbar-height);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.snl-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.snl-brand-mark {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.snl-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.snl-brand-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.snl-brand-sub {
+  font-size: var(--text-2xs);
+  color: var(--text-faint);
+  letter-spacing: 0.02em;
+}
+
+.snl-nav {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.snl-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.snl-nav-group-label {
+  padding: 0 var(--space-2) var(--space-1);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.snl-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-out),
+    color var(--dur-hover) var(--ease-out);
+}
+
+.snl-sidebar.is-collapsed .snl-nav-item {
+  justify-content: center;
+  padding: 0;
+}
+
+.snl-nav-item:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.snl-nav-item.is-active {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.snl-nav-item.is-active::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+}
+
+.snl-sidebar.is-collapsed .snl-nav-item.is-active::before {
+  left: 0;
+}
+
+.snl-nav-label {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.snl-nav-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+}
+
+.snl-nav-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--critical);
+}
+
+.snl-sidebar-footer {
+  border-top: 1px solid var(--border);
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.snl-org-trigger,
+.snl-user-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--dur-hover) var(--ease-out),
+    border-color var(--dur-hover) var(--ease-out);
+}
+
+.snl-org-trigger:hover,
+.snl-user-trigger:hover {
+  background: var(--surface-raised);
+  border-color: var(--border);
+}
+
+.snl-sidebar.is-collapsed .snl-org-trigger,
+.snl-sidebar.is-collapsed .snl-user-trigger {
+  justify-content: center;
+  padding: 6px;
+}
+
+.snl-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.snl-meta-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.snl-meta-primary {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.snl-meta-secondary {
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Main Workspace Area */
+.snl-main-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.snl-topbar {
+  height: var(--topbar-height);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  padding: 0 var(--space-6);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  position: sticky;
+  top: 0;
+  z-index: 15;
+}
+
+.snl-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.snl-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.snl-breadcrumb-org {
+  color: var(--text-faint);
+}
+
+.snl-breadcrumb-page {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.snl-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.snl-cmd-trigger {
+  height: 30px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: border-color var(--dur-hover) var(--ease-out),
+    background-color var(--dur-hover) var(--ease-out),
+    color var(--dur-hover) var(--ease-out);
+}
+
+.snl-cmd-trigger:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.snl-kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.snl-live-pill {
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.snl-content {
+  flex: 1;
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* Page Header */
+.snl-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.snl-page-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.snl-page-subtitle {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.snl-page-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* Cards */
+.snl-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+  min-width: 0;
+  transition: border-color var(--dur-hover) var(--ease-out);
+}
+
+.snl-card-raised {
+  background: var(--surface-raised);
+}
+
+.snl-card-interactive {
+  cursor: pointer;
+}
+
+.snl-card-interactive:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
+}
+
+.snl-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.snl-card-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.snl-card-meta {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* KPI Stat Cards */
+.snl-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.snl-stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.snl-stat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.snl-stat-label {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.snl-stat-main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.snl-stat-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.snl-stat-sub {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.snl-sparkline {
+  width: 72px;
+  height: 24px;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+/* Grid Systems (12 col Overview, 2-col splits) */
+.snl-grid-12 {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.snl-col-12 {
+  grid-column: span 12;
+  min-width: 0;
+}
+.snl-col-8 {
+  grid-column: span 8;
+  min-width: 0;
+}
+.snl-col-7 {
+  grid-column: span 7;
+  min-width: 0;
+}
+.snl-col-6 {
+  grid-column: span 6;
+  min-width: 0;
+}
+.snl-col-5 {
+  grid-column: span 5;
+  min-width: 0;
+}
+.snl-col-4 {
+  grid-column: span 4;
+  min-width: 0;
+}
+
+.snl-split-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.snl-chart-box {
+  position: relative;
+  width: 100%;
+  height: 228px;
+  min-width: 0;
+}
+
+.snl-chart-box-tall {
+  height: 260px;
+}
+
+.snl-donut-layout {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.snl-donut-canvas-wrap {
+  position: relative;
+  width: 160px;
+  height: 160px;
+  min-width: 0;
+  margin: 0 auto;
+}
+
+.snl-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.snl-donut-center-num {
+  font-family: var(--font-mono);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.1;
+}
+
+.snl-donut-center-label {
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+}
+
+.snl-legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.snl-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.snl-legend-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  min-width: 0;
+}
+
+.snl-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.snl-legend-dot.is-accent { background: var(--accent); }
+.snl-legend-dot.is-high { background: var(--high); }
+.snl-legend-dot.is-critical { background: var(--critical); }
+.snl-legend-dot.is-ok { background: var(--ok); }
+.snl-legend-dot.is-muted { background: var(--text-muted); }
+
+/* Buttons */
+.snl-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur-hover) var(--ease-out),
+    border-color var(--dur-hover) var(--ease-out),
+    color var(--dur-hover) var(--ease-out),
+    transform var(--dur-press) var(--ease-out);
+}
+
+.snl-btn:hover:not(:disabled) {
+  background: #1C2128;
+  border-color: var(--border-hover);
+}
+
+.snl-btn:active:not(:disabled) {
+  transform: scale(0.98);
+  filter: brightness(0.92);
+}
+
+.snl-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.snl-btn-sm {
+  height: 28px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.snl-btn-lg {
+  height: 36px;
+  padding: 0 var(--space-4);
+}
+
+.snl-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #061318;
+  font-weight: 600;
+}
+
+.snl-btn-primary:hover:not(:disabled) {
+  background: #61cde0;
+  border-color: #61cde0;
+}
+
+.snl-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.snl-btn-ghost:hover:not(:disabled) {
+  background: var(--surface-raised);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.snl-btn-danger {
+  background: var(--critical-soft);
+  border-color: var(--critical-border);
+  color: var(--critical);
+}
+
+.snl-btn-danger:hover:not(:disabled) {
+  background: rgba(240, 82, 79, 0.2);
+  border-color: var(--critical);
+}
+
+.snl-btn-icon {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+
+.snl-btn-icon-sm {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
+.snl-btn.is-loading .snl-btn-content {
+  visibility: hidden;
+}
+
+.snl-btn-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.snl-btn-spinner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: sentinelSpin 0.65s linear infinite;
+}
+
+/* Badges & Status Dots */
+.snl-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  border: 1px solid var(--neutral-border);
+  background: var(--neutral-soft);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.snl-badge-critical {
+  background: var(--critical-soft);
+  border-color: var(--critical-border);
+  color: var(--critical);
+}
+
+.snl-badge-high {
+  background: var(--high-soft);
+  border-color: var(--high-border);
+  color: var(--high);
+}
+
+.snl-badge-medium {
+  background: var(--medium-soft);
+  border-color: var(--medium-border);
+  color: var(--medium);
+}
+
+.snl-badge-low {
+  background: var(--low-soft);
+  border-color: var(--low-border);
+  color: var(--low);
+}
+
+.snl-badge-ok {
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+  color: var(--ok);
+}
+
+.snl-badge-accent {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.snl-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.snl-dot-ok {
+  color: var(--ok);
+}
+
+.snl-dot-critical {
+  color: var(--critical);
+}
+
+.snl-dot-high {
+  color: var(--high);
+}
+
+.snl-dot-medium {
+  color: var(--medium);
+}
+
+.snl-dot-muted {
+  color: var(--text-faint);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .snl-dot-pulse {
+    animation: sentinelPulseDot 2s ease-in-out infinite;
+  }
+}
+
+/* Banner */
+.snl-alert-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--critical-border);
+  background: var(--critical-soft);
+  color: var(--text);
+}
+
+.snl-alert-banner-warn {
+  border-color: var(--medium-border);
+  background: var(--medium-soft);
+}
+
+.snl-alert-banner-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.snl-alert-banner-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.snl-alert-banner-sub {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* Inputs & Form Controls */
+.snl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.snl-label {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.snl-input,
+.snl-textarea {
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--text-sm);
+  transition: border-color var(--dur-hover) var(--ease-out);
+}
+
+.snl-textarea {
+  height: auto;
+  min-height: 80px;
+  padding: var(--space-2) var(--space-3);
+  resize: vertical;
+}
+
+.snl-input::placeholder,
+.snl-textarea::placeholder {
+  color: var(--text-faint);
+}
+
+.snl-input:hover:not(:disabled),
+.snl-textarea:hover:not(:disabled) {
+  border-color: var(--border-hover);
+}
+
+.snl-input:focus-visible,
+.snl-textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.snl-input-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 220px;
+}
+
+.snl-input-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+.snl-input-search {
+  padding-left: 32px;
+}
+
+/* Radix Select */
+.snl-select-trigger {
+  height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  cursor: pointer;
+  transition: border-color var(--dur-hover) var(--ease-out);
+}
+
+.snl-select-trigger:hover {
+  border-color: var(--border-hover);
+}
+
+.snl-select-content {
+  z-index: 60;
+  overflow: hidden;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-control);
+  padding: var(--space-1);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.snl-select-item {
+  font-size: var(--text-xs);
+  color: var(--text);
+  border-radius: 4px;
+  padding: 6px var(--space-2) 6px 24px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+
+.snl-select-item[data-highlighted] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.snl-select-indicator {
+  position: absolute;
+  left: 6px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent);
+}
+
+/* Radix Switch */
+.snl-switch-root {
+  width: 34px;
+  height: 20px;
+  background: var(--bg);
+  border: 1px solid var(--border-hover);
+  border-radius: 999px;
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--dur-hover) var(--ease-out),
+    border-color var(--dur-hover) var(--ease-out);
+}
+
+.snl-switch-root[data-state="checked"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.snl-switch-thumb {
+  display: block;
+  width: 14px;
+  height: 14px;
+  background: var(--text);
+  border-radius: 999px;
+  transform: translateX(2px);
+  transition: transform var(--dur-hover) var(--ease-out);
+}
+
+.snl-switch-root[data-state="checked"] .snl-switch-thumb {
+  background: #061318;
+  transform: translateX(16px);
+}
+
+/* Radix Tabs */
+.snl-tabs-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.snl-tabs-trigger {
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: color var(--dur-hover) var(--ease-out),
+    background-color var(--dur-hover) var(--ease-out);
+}
+
+.snl-tabs-trigger:hover {
+  color: var(--text);
+}
+
+.snl-tabs-trigger[data-state="active"] {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.snl-tabs-content {
+  outline: none;
+}
+
+/* Filter Toolbar & Segmented Pill Groups */
+.snl-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.snl-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.snl-chip-toggle {
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--dur-hover) var(--ease-out),
+    background-color var(--dur-hover) var(--ease-out),
+    color var(--dur-hover) var(--ease-out);
+}
+
+.snl-chip-toggle:hover {
+  border-color: var(--border-hover);
+  color: var(--text);
+}
+
+.snl-chip-toggle.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+/* Segmented Bar (Machines Page) */
+.snl-segmented-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.snl-seg-cell {
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  border-right: 1px solid var(--border);
+}
+
+.snl-seg-cell:last-child {
+  border-right: 0;
+}
+
+.snl-seg-label {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.snl-seg-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Data Table */
+.snl-table-shell {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.snl-table-scroll {
+  overflow-x: auto;
+}
+
+.snl-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: var(--text-sm);
+}
+
+.snl-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 0 var(--space-3);
+  height: 36px;
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.snl-table-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.snl-table-sort-btn:hover {
+  color: var(--text);
+}
+
+.snl-table tbody tr {
+  height: 40px;
+  border-bottom: 1px solid var(--border);
+  transition: background-color var(--dur-hover) var(--ease-out);
+}
+
+.snl-table.is-compact tbody tr {
+  height: 32px;
+}
+
+.snl-table tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.snl-table tbody tr.is-clickable {
+  cursor: pointer;
+}
+
+.snl-table tbody tr:hover {
+  background: var(--surface-hover);
+}
+
+.snl-table tbody tr.is-selected {
+  background: rgba(76, 195, 217, 0.06);
+}
+
+.snl-table td {
+  padding: 0 var(--space-3);
+  vertical-align: middle;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.snl-table td.is-wrap {
+  white-space: normal;
+}
+
+.snl-table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* Truncated Path & Copy Pill */
+.snl-path-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.snl-path-text {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Key-Value List */
+.snl-kv-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.snl-kv-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-xs);
+}
+
+.snl-kv-row:last-child {
+  border-bottom: 0;
+}
+
+.snl-kv-label {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.snl-kv-value {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  word-break: break-word;
+}
+
+/* Ranked List & Timeline Feed */
+.snl-rank-list,
+.snl-feed-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.snl-rank-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.snl-rank-row:last-child {
+  border-bottom: 0;
+}
+
+.snl-rank-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.snl-bar-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+
+.snl-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  width: var(--bar-width, 0%);
+  transition: width 300ms var(--ease-out);
+}
+
+.snl-feed-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  border-radius: 4px;
+  transition: background-color var(--dur-hover) var(--ease-out);
+}
+
+.snl-feed-row:hover {
+  background: var(--surface-hover);
+}
+
+.snl-feed-row:last-child {
+  border-bottom: 0;
+}
+
+.snl-feed-main {
+  min-width: 0;
+}
+
+.snl-feed-title {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.snl-feed-sub {
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Native 2x2 Confusion Matrix Component */
+.snl-cm-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.snl-cm-header-axis {
+  text-align: center;
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.snl-cm-body {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.snl-cm-y-axis {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  text-align: center;
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.snl-cm-matrix {
+  display: grid;
+  grid-template-columns: 96px repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.snl-cm-col-head {
+  text-align: center;
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  padding-bottom: 2px;
+}
+
+.snl-cm-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 6px;
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+}
+
+.snl-cm-cell {
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 82px;
+  gap: 2px;
+}
+
+.snl-cm-cell-diag {
+  background: rgba(63, 182, 139, 0.14);
+  border-color: rgba(63, 182, 139, 0.3);
+}
+
+.snl-cm-cell-err-low {
+  background: rgba(240, 82, 79, 0.07);
+  border-color: rgba(240, 82, 79, 0.2);
+}
+
+.snl-cm-cell-err-mid {
+  background: rgba(240, 82, 79, 0.14);
+  border-color: rgba(240, 82, 79, 0.28);
+}
+
+.snl-cm-cell-err-high {
+  background: rgba(240, 82, 79, 0.22);
+  border-color: rgba(240, 82, 79, 0.36);
+}
+
+.snl-cm-tag {
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.snl-cm-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.snl-cm-pct {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+}
+
+/* Radix Dialog, Confirm Dialog & Slide-over Drawer */
+.snl-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 8, 10, 0.72);
+  backdrop-filter: blur(2px);
+  z-index: 45;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .snl-overlay[data-state="open"] {
+    animation: sentinelOverlayIn var(--dur-drawer) var(--ease-out) both;
+  }
+  .snl-overlay[data-state="closed"] {
+    animation: sentinelOverlayOut var(--dur-hover) var(--ease-out) both;
+  }
+}
+
+.snl-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(500px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-dialog);
+  padding: var(--space-5);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .snl-dialog[data-state="open"] {
+    animation: sentinelDialogIn var(--dur-drawer) var(--ease-out) both;
+  }
+  .snl-dialog[data-state="closed"] {
+    animation: sentinelDialogOut var(--dur-hover) var(--ease-out) both;
+  }
+}
+
+.snl-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(var(--drawer-width), 100vw);
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  box-shadow: -18px 0 48px rgba(0, 0, 0, 0.55);
+  z-index: 48;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .snl-drawer[data-state="open"] {
+    animation: sentinelDrawerIn var(--dur-drawer) var(--ease-out) both;
+  }
+  .snl-drawer[data-state="closed"] {
+    animation: sentinelDrawerOut var(--dur-hover) var(--ease-out) both;
+  }
+}
+
+.snl-drawer-header {
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.snl-drawer-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.snl-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.snl-drawer-footer {
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* Radix Dropdown & Tooltip */
+.snl-menu-content {
+  min-width: 184px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-control);
+  padding: var(--space-1);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  z-index: 60;
+}
+
+.snl-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px var(--space-2);
+  border-radius: 4px;
+  font-size: var(--text-xs);
+  color: var(--text);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+
+.snl-menu-item[data-highlighted] {
+  background: var(--surface-hover);
+}
+
+.snl-menu-item.is-danger {
+  color: var(--critical);
+}
+
+.snl-menu-separator {
+  height: 1px;
+  background: var(--border);
+  margin: var(--space-1) 0;
+}
+
+.snl-tooltip {
+  max-width: 340px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-hover);
+  color: var(--text);
+  font-size: var(--text-2xs);
+  line-height: 1.35;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  z-index: 70;
+}
+
+/* Command Palette */
+.snl-cmd-dialog {
+  position: fixed;
+  top: 16%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px));
+  background: var(--surface);
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-dialog);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+  z-index: 65;
+}
+
+.snl-cmd-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.snl-cmd-input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-base);
+  outline: none;
+}
+
+.snl-cmd-list {
+  max-height: 340px;
+  overflow-y: auto;
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.snl-cmd-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 8px var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.snl-cmd-item:hover,
+.snl-cmd-item.is-selected {
+  background: var(--surface-raised);
+}
+
+/* Skeleton Shimmer */
+.snl-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-raised);
+  border-radius: var(--radius-control);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .snl-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(230, 232, 235, 0.08) 50%,
+      transparent 100%
+    );
+    animation: sentinelShimmer 1.3s ease-in-out infinite;
+  }
+}
+
+.snl-skel-line {
+  height: 12px;
+  width: 100%;
+}
+.snl-skel-line-short {
+  height: 12px;
+  width: 48%;
+}
+.snl-skel-stat {
+  height: 92px;
+}
+.snl-skel-chart {
+  height: 228px;
+}
+
+/* Empty State */
+.snl-empty {
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-8) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-2);
+}
+
+.snl-empty-icon {
+  color: var(--text-faint);
+}
+
+.snl-empty-title {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.snl-empty-desc {
+  max-width: 380px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* Toast Stack (bottom-right) */
+.snl-toast-stack {
+  position: fixed;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(360px, calc(100vw - 32px));
+}
+
+.snl-toast {
+  background: var(--surface-raised);
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-card);
+  padding: var(--space-3);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+
+.snl-toast.is-critical {
+  border-color: var(--critical-border);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .snl-toast {
+    animation: sentinelToastUp var(--dur-drawer) var(--ease-out) both;
+  }
+}
+
+.snl-toast-title {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.snl-toast-detail {
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* Alerts Rules Layout */
+.snl-settings-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.snl-subnav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.snl-subnav-item {
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.snl-subnav-item:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.snl-subnav-item.is-active {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.snl-unsaved-bar {
+  position: sticky;
+  bottom: var(--space-4);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-card);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+/* Simulation Runbook */
+.snl-sim-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.snl-runbook {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.snl-step-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+  position: relative;
+}
+
+.snl-step-row:last-child {
+  padding-bottom: 0;
+}
+
+.snl-step-marker {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hover);
+  background: var(--surface-raised);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  z-index: 1;
+}
+
+.snl-step-marker.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.snl-step-marker.is-done {
+  border-color: var(--ok-border);
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.snl-step-line {
+  position: absolute;
+  left: 11px;
+  top: 26px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--border);
+}
+
+.snl-step-row:last-child .snl-step-line {
+  display: none;
+}
+
+.snl-mono-console {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--text);
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.snl-mono-line {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--text-muted);
+}
+
+.snl-mono-line.is-alert {
+  color: var(--critical);
+}
+
+.snl-mono-line.is-ok {
+  color: var(--ok);
+}
+
+/* Login Split Page */
+.snl-login-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 55fr 45fr;
+  background: var(--bg);
+}
+
+.snl-login-left {
+  background: radial-gradient(circle at 18% 22%, rgba(76, 195, 217, 0.08), transparent 48%),
+    var(--surface);
+  border-right: 1px solid var(--border);
+  padding: var(--space-8) 48px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-6);
+}
+
+.snl-login-headline {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.snl-login-copy {
+  max-width: 440px;
+  color: var(--text-muted);
+  font-size: var(--text-base);
+  margin: 0 0 var(--space-6);
+}
+
+.snl-login-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.snl-login-bullet {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.snl-login-right {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-8) var(--space-6);
+}
+
+.snl-login-card {
+  width: 100%;
+  max-width: 390px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.snl-stack-xs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.snl-stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.snl-stack-md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.snl-stack-lg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.snl-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.snl-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.snl-w-full {
+  width: 100%;
+}
+
+.snl-divider-text {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-faint);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.snl-divider-text::before,
+.snl-divider-text::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.snl-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  padding: var(--space-2) var(--space-3);
+}
+
+.snl-details summary {
+  cursor: pointer;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-weight: 500;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.snl-details[open] summary {
+  margin-bottom: var(--space-2);
+}
+
+.snl-demo-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px var(--space-2);
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: border-color var(--dur-hover) var(--ease-out),
+    background-color var(--dur-hover) var(--ease-out);
+}
+
+.snl-demo-btn:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-raised);
+}
+
+.snl-hbars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.snl-hbar-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 190px) minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.snl-hbar-label {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.snl-hbar-pct {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.snl-pill-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.snl-metric-mini {
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.snl-checkbox {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.snl-fw-medium {
+  font-weight: 500;
+}
+
+.snl-m-0 {
+  margin: 0;
+}
+
+.snl-text-primary {
+  color: var(--text);
+}
+
+.snl-cmd-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+}
+
+.snl-progress {
+  width: 100%;
+  height: 5px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--surface-raised);
+  overflow: hidden;
+  appearance: none;
+}
+
+.snl-progress::-webkit-progress-bar {
+  background: var(--surface-raised);
+  border-radius: 3px;
+}
+
+.snl-progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width 300ms var(--ease-out);
+}
+
+.snl-progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: 3px;
+}
+
+.snl-muted {
+  color: var(--text-muted);
+}
+
+.snl-faint {
+  color: var(--text-faint);
+}
+
+.snl-text-xs {
+  font-size: var(--text-xs);
+}
+
+.snl-text-sm {
+  font-size: var(--text-sm);
+}
+
+.snl-error-box {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--critical-border);
+  background: var(--critical-soft);
+  color: var(--critical);
+  font-size: var(--text-xs);
+}
+
+/* Responsive Breakpoints (verified cleanly at 1280px & 1440px) */
+@media (max-width: 1180px) {
+  .snl-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .snl-col-8,
+  .snl-col-7,
+  .snl-col-5,
+  .snl-col-4 {
+    grid-column: span 12;
+  }
+  .snl-split-2,
+  .snl-sim-grid,
+  .snl-settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .snl-segmented-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .snl-login-shell {
+    grid-template-columns: 1fr;
+  }
+  .snl-login-left {
+    display: none;
+  }
+}

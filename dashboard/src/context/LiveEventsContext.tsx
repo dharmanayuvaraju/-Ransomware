@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Archive, OctagonAlert, ShieldCheck, SquareTerminal, X } from "lucide-react";
+import { Archive, OctagonAlert, SquareTerminal, X } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type { LiveEvent, LiveTelemetryPoint, RiskLevelType } from "../api/types";
+import { Button, Dialog, IconButton, KeyValue, SeverityBadge } from "../ui";
+import { formatProcessLabel, formatShortClock, severityFromScore } from "../utils/format";
 import { useAuth } from "./AuthContext";
 
 interface ToastMessage {
@@ -14,7 +16,6 @@ interface ToastMessage {
 interface AlertPopupState {
   incidentId: string;
   hostname: string;
-  riskLevel: RiskLevelType;
   riskScore: number;
   processName: string | null;
   processPid: number | null;
@@ -30,8 +31,6 @@ interface LiveEventsContextValue {
   events: LiveEvent[];
   telemetrySeries: LiveTelemetryPoint[];
   toasts: ToastMessage[];
-  liveAnnouncement: string;
-  assertiveAnnouncement: string;
   notify: (title: string, detail: string, critical?: boolean) => void;
   dismissToast: (id: string) => void;
 }
@@ -62,10 +61,42 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
       } else {
         setLiveAnnouncement(`${title}: ${detail}`);
       }
-      window.setTimeout(() => dismissToast(id), critical ? 9000 : 5000);
+      window.setTimeout(() => dismissToast(id), critical ? 8000 : 4500);
     },
     [dismissToast]
   );
+
+  // Hydrate up to 60 recent telemetry samples on load / org switch
+  useEffect(() => {
+    if (!token || !activeOrg) {
+      setTelemetrySeries([]);
+      return;
+    }
+    let cancelled = false;
+    api
+      .listTelemetry(token, activeOrg.id, { window: "1m", limit: 60 })
+      .then((rows) => {
+        if (cancelled) return;
+        setTelemetrySeries(
+          rows.map((r) => ({
+            time: formatShortClock(r.recorded_at),
+            recorded_at: r.recorded_at,
+            events_per_sec: r.events_per_sec,
+            renames_per_sec: r.renames_per_sec,
+            avg_entropy: r.avg_entropy,
+            risk_score: r.risk_score,
+            risk_level: r.risk_level,
+            hostname: r.hostname,
+          }))
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setTelemetrySeries([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, activeOrg]);
 
   useEffect(() => {
     if (!token || !activeOrg) {
@@ -106,30 +137,33 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
         setEvents((prev) => [evt, ...prev].slice(0, 50));
 
         if (parsed.type === "telemetry.sample") {
+          const recordedIso = String(d.recorded_at || new Date().toISOString());
           setTelemetrySeries((prev) =>
             [
               ...prev,
               {
-                time: new Date().toLocaleTimeString(),
+                time: formatShortClock(recordedIso),
+                recorded_at: recordedIso,
                 events_per_sec: Number(d.events_per_sec || 0),
                 renames_per_sec: Number(d.renames_per_sec || 0),
                 avg_entropy: Number(d.avg_entropy || 0),
-                risk_level: (String(d.risk_level || "Low") as RiskLevelType),
+                risk_score: Number(d.risk_score || 0),
+                risk_level: String(d.risk_level || "Low") as RiskLevelType,
+                hostname: d.hostname ? String(d.hostname) : undefined,
               },
-            ].slice(-24)
+            ].slice(-60)
           );
         } else if (parsed.type === "incident.created") {
           const host = String(d.hostname || "endpoint");
-          const riskLevel = (String(d.risk_level || "High") as RiskLevelType);
+          const score = Number(d.risk_score || 90);
+          const sev = severityFromScore(score, String(d.severity || "high"));
           const procName = d.process_name ? String(d.process_name) : null;
           const procPid = typeof d.process_pid === "number" ? d.process_pid : null;
-          const procLabel = procName && procPid ? `${procName} (PID ${procPid})` : procName || "unknown";
 
           setAlertPopup({
             incidentId: String(d.incident_id || ""),
             hostname: host,
-            riskLevel,
-            riskScore: Number(d.risk_score || 90),
+            riskScore: score,
             processName: procName,
             processPid: procPid,
             layer: String(d.detection_layer || "rule"),
@@ -138,7 +172,11 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
             backingUp: false,
             actionConfirmation: null,
           });
-          notify(`Ransomware Alert (${riskLevel} Risk)`, `${host} • Process: ${procLabel}`, true);
+          notify(
+            `${sev.label} alert on ${host}`,
+            formatProcessLabel(procName, procPid),
+            score >= 70
+          );
         } else if (parsed.type === "process.stopped") {
           const msgText = String(d.result_message || "Process terminated");
           setAlertPopup((prev) =>
@@ -146,7 +184,7 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
               ? { ...prev, stopping: false, actionConfirmation: msgText }
               : prev
           );
-          notify("Process Terminated", msgText, false);
+          notify("Process terminated", msgText, false);
         } else if (parsed.type === "backup.completed") {
           const msgText = String(d.result_message || "Clean files backed up");
           setAlertPopup((prev) =>
@@ -154,11 +192,11 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
               ? { ...prev, backingUp: false, actionConfirmation: msgText }
               : prev
           );
-          notify("Backup Completed", msgText, false);
+          notify("Backup completed", msgText, false);
         } else if (parsed.type === "sandbox.restored") {
-          notify("Sandbox Restored", String(d.result_message || "Sandbox restored cleanly"), false);
+          notify("Sandbox restored", String(d.result_message || "Sandbox restored"), false);
         } else if (parsed.type === "agent.enrolled") {
-          notify("Endpoint Enrolled", `${String(d.hostname || "endpoint")} joined the fleet`, false);
+          notify("Machine enrolled", `${String(d.hostname || "endpoint")} joined fleet`, false);
         }
       } catch {
         // ignore malformed frames
@@ -186,9 +224,7 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
           ? {
               ...prev,
               stopping: false,
-              actionConfirmation:
-                prev.actionConfirmation ||
-                `Stop command dispatched for PID ${prev.processPid} — awaiting confirmation...`,
+              actionConfirmation: `Stop command queued for PID ${prev.processPid}`,
             }
           : prev
       );
@@ -198,7 +234,7 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
           ? {
               ...prev,
               stopping: false,
-              actionConfirmation: err instanceof ApiError ? err.message : "Failed to issue stop command",
+              actionConfirmation: err instanceof ApiError ? err.message : "Failed to queue stop",
             }
           : prev
       );
@@ -215,7 +251,7 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
           ? {
               ...prev,
               backingUp: false,
-              actionConfirmation: "Backup command queued on endpoint...",
+              actionConfirmation: "Clean backup queued on machine",
             }
           : prev
       );
@@ -225,7 +261,7 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
           ? {
               ...prev,
               backingUp: false,
-              actionConfirmation: err instanceof ApiError ? err.message : "Backup command failed",
+              actionConfirmation: err instanceof ApiError ? err.message : "Backup failed",
             }
           : prev
       );
@@ -239,163 +275,114 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
         events,
         telemetrySeries,
         toasts,
-        liveAnnouncement,
-        assertiveAnnouncement,
         notify,
         dismissToast,
       }}
     >
       {children}
-      <div className="visually-hidden" aria-live="polite" aria-atomic="true">
+
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
         {liveAnnouncement}
       </div>
-      <div className="visually-hidden" aria-live="assertive" aria-atomic="true">
+      <div className="sr-only" aria-live="assertive" aria-atomic="true">
         {assertiveAnnouncement}
       </div>
 
-      {alertPopup && (
-        <aside
-          role="alertdialog"
-          aria-labelledby="sentinel-alert-popup-title"
-          style={{
-            position: "fixed",
-            insetBlockStart: "1rem",
-            insetInlineEnd: "1rem",
-            zIndex: 1100,
-            maxInlineSize: "440px",
-            inlineSize: "calc(100vw - 2rem)",
-            background: "#1b0b12",
-            border: "2px solid #ef4444",
-            borderRadius: "12px",
-            padding: "1rem",
-            boxShadow: "0 20px 50px rgba(0,0,0,0.75)",
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.65rem",
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <OctagonAlert size={20} color="#f87171" aria-hidden="true" />
-              <strong id="sentinel-alert-popup-title" style={{ color: "#fecaca", fontSize: "0.95rem" }}>
-                Early-Warning Alert — {alertPopup.hostname}
-              </strong>
+      {/* Live Incident Modal */}
+      <Dialog
+        open={Boolean(alertPopup)}
+        onOpenChange={(open) => {
+          if (!open) setAlertPopup(null);
+        }}
+        title={alertPopup ? `Detection on ${alertPopup.hostname}` : "Detection alert"}
+        description="Immediate endpoint alert from Sentinel behavioural engine."
+      >
+        {alertPopup && (
+          <div className="snl-stack-md">
+            <div className="snl-row-between">
+              <SeverityBadge score={alertPopup.riskScore} showScore />
+              <span className="mono snl-text-xs snl-muted">
+                layer: {alertPopup.layer}
+              </span>
             </div>
-            <button
-              type="button"
-              className="btn"
-              style={{ minBlockSize: "26px", padding: "0.15rem 0.45rem" }}
-              onClick={() => setAlertPopup(null)}
-              aria-label="Dismiss alert popup"
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          </div>
 
-          <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-            <span
-              className={`badge ${
-                alertPopup.riskLevel === "High"
-                  ? "badge-critical"
-                  : alertPopup.riskLevel === "Medium"
-                  ? "badge-medium"
-                  : "badge-online"
-              }`}
-            >
-              {alertPopup.riskLevel} Risk ({alertPopup.riskScore}/100)
-            </span>
-            <span className="badge badge-low">Layer: {alertPopup.layer}</span>
-          </div>
+            <KeyValue
+              items={[
+                { label: "Host", value: alertPopup.hostname },
+                {
+                  label: "Process",
+                  value: formatProcessLabel(alertPopup.processName, alertPopup.processPid),
+                },
+              ]}
+            />
 
-          <div
-            className="mono"
-            style={{
-              fontSize: "0.8rem",
-              background: "rgba(0,0,0,0.35)",
-              padding: "0.5rem 0.65rem",
-              borderRadius: "6px",
-              color: "#fde68a",
-              display: "flex",
-              alignItems: "center",
-              gap: "0.45rem",
-            }}
-          >
-            <SquareTerminal size={15} aria-hidden="true" />
-            <span>
-              Process:{" "}
-              {alertPopup.processName && alertPopup.processPid
-                ? `${alertPopup.processName} (PID ${alertPopup.processPid})`
-                : alertPopup.processName || "Unattributed process"}
-            </span>
-          </div>
+            {alertPopup.reasons.length > 0 && (
+              <div className="snl-card snl-card-raised snl-stack-xs">
+                <div className="snl-row snl-text-xs snl-muted">
+                  <OctagonAlert size={14} strokeWidth={1.5} />
+                  <span>Detection signals</span>
+                </div>
+                {alertPopup.reasons.map((reason, idx) => (
+                  <div key={idx} className="snl-text-xs">
+                    {reason}
+                  </div>
+                ))}
+              </div>
+            )}
 
-          {alertPopup.reasons.length > 0 && (
-            <div style={{ fontSize: "0.8rem", color: "#fecaca" }}>{alertPopup.reasons[0]}</div>
-          )}
+            {alertPopup.actionConfirmation && (
+              <div className="snl-badge snl-badge-accent">{alertPopup.actionConfirmation}</div>
+            )}
 
-          {alertPopup.actionConfirmation && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.45rem",
-                fontSize: "0.8rem",
-                color: "#6ee7b7",
-                background: "rgba(16,185,129,0.12)",
-                padding: "0.45rem 0.65rem",
-                borderRadius: "6px",
-              }}
-            >
-              <ShieldCheck size={15} aria-hidden="true" />
-              <span>{alertPopup.actionConfirmation}</span>
-            </div>
-          )}
-
-          {canWrite && (
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className="btn"
-                disabled={alertPopup.backingUp}
-                onClick={() => void handlePopupBackupNow()}
-              >
-                <Archive size={14} aria-hidden="true" />
-                {alertPopup.backingUp ? "Backing up..." : "Backup Now"}
-              </button>
-              {alertPopup.processPid && (
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  disabled={alertPopup.stopping}
-                  onClick={() => void handlePopupStopProcess()}
-                >
-                  {alertPopup.stopping
-                    ? "Stopping..."
-                    : `Stop Process (PID ${alertPopup.processPid})`}
-                </button>
+            <div className="snl-row-between">
+              <Button variant="ghost" onClick={() => setAlertPopup(null)}>
+                Dismiss
+              </Button>
+              {canWrite && (
+                <div className="snl-row">
+                  <Button
+                    loading={alertPopup.backingUp}
+                    onClick={() => void handlePopupBackupNow()}
+                  >
+                    <Archive size={14} strokeWidth={1.5} />
+                    Backup clean files
+                  </Button>
+                  {alertPopup.processPid && (
+                    <Button
+                      variant="danger"
+                      loading={alertPopup.stopping}
+                      onClick={() => void handlePopupStopProcess()}
+                    >
+                      <SquareTerminal size={14} strokeWidth={1.5} />
+                      Stop process
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
-          )}
-        </aside>
-      )}
+          </div>
+        )}
+      </Dialog>
 
+      {/* Sonner-style Toast Stack */}
       {toasts.length > 0 && (
-        <div className="toast-stack" aria-label="Live notifications">
+        <div className="snl-toast-stack" aria-live="polite" aria-label="Notifications">
           {toasts.map((t) => (
-            <div key={t.id} className={`toast-item ${t.critical ? "critical" : ""}`}>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 600, fontSize: "0.86rem" }}>{t.title}</div>
-                <div style={{ color: "var(--text-secondary)", fontSize: "0.8rem" }}>{t.detail}</div>
+            <div
+              key={t.id}
+              className={`snl-toast ${t.critical ? "is-critical" : ""}`.trim()}
+            >
+              <div className="snl-stack-xs">
+                <div className="snl-toast-title">{t.title}</div>
+                <div className="snl-toast-detail">{t.detail}</div>
               </div>
-              <button
-                type="button"
-                className="btn"
-                style={{ minBlockSize: "26px", padding: "0.2rem 0.5rem", fontSize: "0.75rem" }}
+              <IconButton
+                size="sm"
+                aria-label="Dismiss notification"
                 onClick={() => dismissToast(t.id)}
-                aria-label={`Dismiss notification ${t.title}`}
               >
-                Close
-              </button>
+                <X size={14} strokeWidth={1.5} />
+              </IconButton>
             </div>
           ))}
         </div>
@@ -406,6 +393,8 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
 
 export function useLiveEvents(): LiveEventsContextValue {
   const ctx = useContext(LiveEventsContext);
-  if (!ctx) throw new Error("useLiveEvents must be used inside LiveEventsProvider");
+  if (!ctx) {
+    throw new Error("useLiveEvents must be used inside LiveEventsProvider");
+  }
   return ctx;
 }

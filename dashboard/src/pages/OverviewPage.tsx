@@ -1,447 +1,499 @@
-import { useCallback, useEffect, useState } from "react";
-import {
-  ArcElement,
-  BarElement,
-  CategoryScale,
-  Chart as ChartJS,
-  Legend,
-  LinearScale,
-  LineElement,
-  PointElement,
-  Tooltip,
-} from "chart.js";
-import { Doughnut, Line } from "react-chartjs-2";
-import { Activity, AlertTriangle, Clock, Cpu, Laptop, RefreshCw, ShieldAlert } from "lucide-react";
-import { api, ApiError } from "../api/client";
-import type { ModelMetadata, StatsOverview } from "../api/types";
-import { RiskGauge } from "../components/RiskGauge";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bar, Doughnut, Line } from "react-chartjs-2";
+import { Activity, AlertTriangle, ArrowRight, FlaskConical, ShieldAlert } from "lucide-react";
+import { api } from "../api/client";
+import type { Incident, LiveTelemetryPoint, StatsOverview } from "../api/types";
 import { useAuth } from "../context/AuthContext";
 import { useLiveEvents } from "../context/LiveEventsContext";
+import {
+  Badge,
+  Button,
+  Card,
+  CHART_COLORS,
+  EmptyState,
+  RelativeTime,
+  SeverityBadge,
+  Skeleton,
+  StatCard,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  baseBarOptions,
+  baseDoughnutOptions,
+  baseLineOptions,
+} from "../ui";
+import { formatProcessLabel, formatShortClock, severityFromScore } from "../utils/format";
 
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  BarElement,
-  ArcElement,
-  Tooltip,
-  Legend
-);
+type TelemetryWindow = "1m" | "15m" | "1h";
 
-export function OverviewPage({ onOpenIncidents }: { onOpenIncidents: () => void }) {
+export function OverviewPage({
+  onOpenIncidents,
+  onOpenSimulation,
+}: {
+  onOpenIncidents: () => void;
+  onOpenSimulation: () => void;
+}) {
   const { token, activeOrg } = useAuth();
-  const { events, telemetrySeries } = useLiveEvents();
-  const [stats, setStats] = useState<StatsOverview | null>(null);
-  const [modelMeta, setModelMeta] = useState<ModelMetadata | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { telemetrySeries, events } = useLiveEvents();
 
-  const loadData = useCallback(async () => {
+  const [stats, setStats] = useState<StatsOverview | null>(null);
+  const [recentIncidents, setRecentIncidents] = useState<Incident[]>([]);
+  const [days, setDays] = useState<7 | 14>(7);
+  const [telemetryWindow, setTelemetryWindow] = useState<TelemetryWindow>("1m");
+  const [windowSamples, setWindowSamples] = useState<LiveTelemetryPoint[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [telemetryLoading, setTelemetryLoading] = useState(true);
+
+  const chartsAnimatedRef = useRef(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      chartsAnimatedRef.current = true;
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  const loadOverview = useCallback(async () => {
     if (!token || !activeOrg) return;
-    setError("");
     try {
-      const [st, mm] = await Promise.all([
-        api.getStats(token, activeOrg.id, 7),
-        api.getModelMetadata(token).catch(() => null),
+      const [s, inc] = await Promise.all([
+        api.getStats(token, activeOrg.id, days),
+        api.listIncidents(token, activeOrg.id, {}),
       ]);
-      setStats(st);
-      setModelMeta(mm);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load SOC telemetry");
+      setStats(s);
+      setRecentIncidents(inc.slice(0, 6));
     } finally {
       setLoading(false);
     }
-  }, [token, activeOrg]);
+  }, [token, activeOrg, days]);
 
   useEffect(() => {
-    setLoading(true);
-    void loadData();
-  }, [loadData]);
+    void loadOverview();
+  }, [loadOverview, events]);
 
-  // Refresh stats automatically when live incidents or enrollments arrive
+  // Load selected window telemetry history
   useEffect(() => {
-    if (events.length === 0) return;
-    const latest = events[0];
-    if (
-      latest.type === "incident.created" ||
-      latest.type === "incident.updated" ||
-      latest.type === "agent.enrolled"
-    ) {
-      void loadData();
-    }
-  }, [events, loadData]);
+    if (!token || !activeOrg) return;
+    let cancelled = false;
+    setTelemetryLoading(true);
+    api
+      .listTelemetry(token, activeOrg.id, { window: telemetryWindow, limit: 60 })
+      .then((rows) => {
+        if (cancelled) return;
+        setWindowSamples(
+          rows.map((r) => ({
+            time: formatShortClock(r.recorded_at),
+            recorded_at: r.recorded_at,
+            events_per_sec: r.events_per_sec,
+            renames_per_sec: r.renames_per_sec,
+            avg_entropy: r.avg_entropy,
+            risk_score: r.risk_score,
+            risk_level: r.risk_level,
+            hostname: r.hostname,
+          }))
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setWindowSamples([]);
+      })
+      .finally(() => {
+        if (!cancelled) setTelemetryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, activeOrg, telemetryWindow]);
+
+  // Combine initial 1m API history + real-time WS points when 1m window is active
+  const activeTelemetry = useMemo(() => {
+    if (telemetryWindow !== "1m") return windowSamples;
+    return telemetrySeries.length >= windowSamples.length ? telemetrySeries : windowSamples;
+  }, [telemetryWindow, telemetrySeries, windowSamples]);
+
+  const timelineCounts = useMemo(() => {
+    return (stats?.incidents_over_time || []).map((b) => b.count);
+  }, [stats]);
+
+  const entropySpark = useMemo(() => {
+    return activeTelemetry.slice(-10).map((p) => p.avg_entropy);
+  }, [activeTelemetry]);
+
+  const lineData = useMemo(() => {
+    return {
+      labels: activeTelemetry.map((p) => p.time),
+      datasets: [
+        {
+          label: "Events/s",
+          data: activeTelemetry.map((p) => p.events_per_sec),
+          borderColor: CHART_COLORS.accent,
+          backgroundColor: CHART_COLORS.accentSoft,
+          fill: true,
+        },
+        {
+          label: "Renames/s",
+          data: activeTelemetry.map((p) => p.renames_per_sec),
+          borderColor: CHART_COLORS.high,
+          backgroundColor: "transparent",
+          fill: false,
+        },
+      ],
+    };
+  }, [activeTelemetry]);
+
+  const barData = useMemo(() => {
+    const buckets = stats?.incidents_over_time || [];
+    return {
+      labels: buckets.map((b) => b.bucket.slice(5)),
+      datasets: [
+        {
+          label: "Total",
+          data: buckets.map((b) => b.count),
+          backgroundColor: "rgba(76, 195, 217, 0.32)",
+          borderRadius: 3,
+          barThickness: 12,
+        },
+        {
+          label: "Critical",
+          data: buckets.map((b) => b.critical_count),
+          backgroundColor: CHART_COLORS.critical,
+          borderRadius: 3,
+          barThickness: 12,
+        },
+      ],
+    };
+  }, [stats]);
+
+  const layerTotals = stats?.layer_breakdown || { rule: 0, ml: 0, both: 0 };
+  const totalDetections = layerTotals.both + layerTotals.rule + layerTotals.ml;
+
+  const doughnutData = useMemo(() => {
+    const empty = totalDetections === 0;
+    return {
+      labels: ["Both layers", "Heuristic rules", "Random Forest"],
+      datasets: [
+        {
+          data: empty ? [1] : [layerTotals.both, layerTotals.rule, layerTotals.ml],
+          backgroundColor: empty
+            ? ["#1F242C"]
+            : [CHART_COLORS.critical, CHART_COLORS.high, CHART_COLORS.accent],
+          borderWidth: 0,
+          hoverOffset: 2,
+        },
+      ],
+    };
+  }, [layerTotals, totalDetections]);
+
+  const maxMachineCount = Math.max(
+    1,
+    ...(stats?.top_affected_machines || []).map((m) => m.incident_count)
+  );
+
+  const fleetSev = severityFromScore(stats?.fleet_risk_score ?? 0);
 
   if (loading && !stats) {
-    return <div className="card">Loading SOC fleet telemetry...</div>;
-  }
-
-  if (error) {
     return (
-      <div className="card" role="alert">
-        <p style={{ color: "#fca5a5", marginBlockEnd: "0.75rem" }}>{error}</p>
-        <button type="button" className="btn" onClick={() => void loadData()}>
-          Retry
-        </button>
+      <div className="snl-stack-lg">
+        <div className="snl-kpi-grid">
+          <Skeleton className="snl-skel-stat" />
+          <Skeleton className="snl-skel-stat" />
+          <Skeleton className="snl-skel-stat" />
+          <Skeleton className="snl-skel-stat" />
+        </div>
+        <div className="snl-grid-12">
+          <div className="snl-col-8">
+            <Skeleton className="snl-skel-chart" />
+          </div>
+          <div className="snl-col-4">
+            <Skeleton className="snl-skel-chart" />
+          </div>
+        </div>
       </div>
     );
   }
 
-  if (!stats) return null;
-
-  const timelineData = {
-    labels: stats.incidents_over_time.map((b) => b.bucket.slice(5)),
-    datasets: [
-      {
-        label: "Total Incidents",
-        data: stats.incidents_over_time.map((b) => b.count),
-        borderColor: "#38bdf8",
-        backgroundColor: "rgba(56, 189, 248, 0.2)",
-        tension: 0.3,
-        fill: true,
-      },
-      {
-        label: "Critical",
-        data: stats.incidents_over_time.map((b) => b.critical_count),
-        borderColor: "#ef4444",
-        backgroundColor: "rgba(239, 68, 68, 0.2)",
-        tension: 0.3,
-      },
-    ],
-  };
-
-  const layerTotal =
-    stats.layer_breakdown.rule + stats.layer_breakdown.ml + stats.layer_breakdown.both;
-
-  const layerData = {
-    labels: ["Rules + ML (Both)", "Layer 1 Rules", "Layer 2 Random Forest"],
-    datasets: [
-      {
-        data: [
-          stats.layer_breakdown.both,
-          stats.layer_breakdown.rule,
-          stats.layer_breakdown.ml,
-        ],
-        backgroundColor: ["#ef4444", "#f59e0b", "#38bdf8"],
-        borderColor: "#0d1424",
-        borderWidth: 2,
-      },
-    ],
-  };
-
-  const liveActivityData = {
-    labels:
-      telemetrySeries.length > 0
-        ? telemetrySeries.map((pt) => pt.time)
-        : ["Waiting for telemetry..."],
-    datasets: [
-      {
-        label: "Events / sec",
-        data: telemetrySeries.length > 0 ? telemetrySeries.map((pt) => pt.events_per_sec) : [0],
-        borderColor: "#38bdf8",
-        backgroundColor: "rgba(56, 189, 248, 0.15)",
-        tension: 0.25,
-      },
-      {
-        label: "Renames / sec",
-        data: telemetrySeries.length > 0 ? telemetrySeries.map((pt) => pt.renames_per_sec) : [0],
-        borderColor: "#ef4444",
-        backgroundColor: "rgba(239, 68, 68, 0.15)",
-        tension: 0.25,
-      },
-      {
-        label: "Avg Entropy (0–8)",
-        data: telemetrySeries.length > 0 ? telemetrySeries.map((pt) => pt.avg_entropy) : [0],
-        borderColor: "#f59e0b",
-        backgroundColor: "rgba(245, 158, 11, 0.15)",
-        tension: 0.25,
-      },
-    ],
-  };
-
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+    <div className="snl-stack-lg">
+      <div className="snl-page-header">
         <div>
-          <h1 style={{ fontSize: "1.35rem", fontWeight: 700 }}>Security Operations Overview</h1>
-          <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>
-            Real-time endpoint behavioural monitoring & early-warning telemetry for {activeOrg?.name}
+          <h1 className="snl-page-title">Security Overview</h1>
+          <p className="snl-page-subtitle">
+            Real-time endpoint posture, behavioural telemetry, and incident triage velocity.
           </p>
         </div>
-        <button type="button" className="btn" onClick={() => void loadData()}>
-          <RefreshCw size={15} aria-hidden="true" />
-          Refresh
-        </button>
+        <div className="snl-page-actions">
+          <Button variant="ghost" onClick={onOpenSimulation}>
+            <FlaskConical size={15} strokeWidth={1.5} />
+            <span>Run attack simulation</span>
+          </Button>
+          <Button variant="primary" onClick={onOpenIncidents}>
+            <span>Inspect incidents</span>
+            <ArrowRight size={15} strokeWidth={1.5} />
+          </Button>
+        </div>
       </div>
 
-      {stats.open_incidents > 0 && (
-        <div className="alert-banner" role="alert">
-          <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
-            <ShieldAlert size={20} aria-hidden="true" />
+      {/* Critical / Alert Banner */}
+      {stats && stats.critical_incidents > 0 && (
+        <div className="snl-alert-banner" role="alert">
+          <div className="snl-alert-banner-left">
+            <ShieldAlert size={18} strokeWidth={1.75} className="snl-dot-critical" />
             <div>
-              <strong>
-                {stats.open_incidents} active ransomware incident{stats.open_incidents > 1 ? "s" : ""}
-              </strong>{" "}
-              requiring triage ({stats.alert_agents} host{stats.alert_agents !== 1 ? "s" : ""} in containment).
+              <div className="snl-alert-banner-title">
+                {stats.critical_incidents} critical incident
+                {stats.critical_incidents > 1 ? "s" : ""} requiring containment review
+              </div>
+              <div className="snl-alert-banner-sub">
+                Automated backup and folder read-only lock active on affected hosts.
+              </div>
             </div>
           </div>
-          <button type="button" className="btn btn-danger" onClick={onOpenIncidents}>
-            Inspect Incidents
-          </button>
+          <Button size="sm" variant="danger" onClick={onOpenIncidents}>
+            Triage now
+          </Button>
         </div>
       )}
 
-      <div className="kpi-grid">
-        <div className="card">
-          <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-secondary)", fontSize: "0.8rem" }}>
-            <span>Protected Fleet</span>
-            <Laptop size={16} aria-hidden="true" />
-          </div>
-          <div className="mono" style={{ fontSize: "1.7rem", fontWeight: 700, marginBlockStart: "0.35rem" }}>
-            {stats.online_agents + stats.alert_agents} / {stats.total_agents}
-          </div>
-          <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)", marginBlockStart: "0.25rem" }}>
-            {stats.online_agents} online • {stats.alert_agents} alert • {stats.offline_agents} offline
+      {stats && stats.critical_incidents === 0 && stats.offline_agents > 0 && (
+        <div className="snl-alert-banner snl-alert-banner-warn" role="status">
+          <div className="snl-alert-banner-left">
+            <AlertTriangle size={17} strokeWidth={1.5} className="snl-dot-medium" />
+            <div className="snl-alert-banner-sub">
+              {stats.offline_agents} enrolled machine{stats.offline_agents > 1 ? "s have" : " has"} not reported a heartbeat within threshold.
+            </div>
           </div>
         </div>
+      )}
 
-        <div className="card">
-          <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-secondary)", fontSize: "0.8rem" }}>
-            <span>Open Incidents</span>
-            <AlertTriangle size={16} aria-hidden="true" />
-          </div>
-          <div
-            className="mono"
-            style={{
-              fontSize: "1.7rem",
-              fontWeight: 700,
-              marginBlockStart: "0.35rem",
-              color: stats.open_incidents > 0 ? "#f87171" : "#34d399",
-            }}
+      {/* 4 KPI StatCards */}
+      <div className="snl-kpi-grid">
+        <StatCard
+          label="Active endpoints"
+          value={stats?.online_agents ?? 0}
+          suffix={` / ${stats?.total_agents ?? 0}`}
+          badge={
+            stats && stats.alert_agents > 0 ? (
+              <Badge tone="critical" dot>
+                {stats.alert_agents} alert
+              </Badge>
+            ) : (
+              <Badge tone="ok" dot>
+                Healthy
+              </Badge>
+            )
+          }
+          sub={
+            <span>
+              {stats?.offline_agents ?? 0} offline
+            </span>
+          }
+        />
+
+        <StatCard
+          label="Open incidents"
+          value={stats?.open_incidents ?? 0}
+          sparkline={timelineCounts}
+          sparkColor={CHART_COLORS.critical}
+          badge={
+            stats && stats.open_incidents > 0 ? (
+              <Badge tone="high">{stats.total_incidents} total</Badge>
+            ) : (
+              <Badge tone="ok">Clear</Badge>
+            )
+          }
+          sub={<span>{stats?.critical_incidents ?? 0} critical open</span>}
+        />
+
+        <StatCard
+          label="Mean time to alert"
+          value={stats?.mean_time_to_alert_seconds ?? 0}
+          decimals={2}
+          suffix="s"
+          sparkline={entropySpark}
+          sparkColor={CHART_COLORS.accent}
+          sub={<span>5.0s sliding window</span>}
+        />
+
+        <StatCard
+          label="Fleet risk score"
+          value={stats?.fleet_risk_score ?? 0}
+          suffix="/100"
+          badge={<SeverityBadge score={stats?.fleet_risk_score ?? 0} />}
+          sub={<span>Overall posture: {fleetSev.label}</span>}
+        />
+      </div>
+
+      {/* 12-Col Analytics Grid */}
+      <div className="snl-grid-12">
+        <div className="snl-col-8">
+          <Card
+            title="Live Endpoint Telemetry"
+            meta="Events/s & rename velocity across protected directories"
+            actions={
+              <Tabs value={telemetryWindow} onValueChange={(v) => setTelemetryWindow(v as TelemetryWindow)}>
+                <TabsList>
+                  <TabsTrigger value="1m">1m</TabsTrigger>
+                  <TabsTrigger value="15m">15m</TabsTrigger>
+                  <TabsTrigger value="1h">1h</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            }
           >
-            {stats.open_incidents}
-          </div>
-          <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)", marginBlockStart: "0.25rem" }}>
-            {stats.critical_incidents} critical active • {stats.total_incidents} total recorded
-          </div>
-        </div>
-
-        <div className="card">
-          <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-secondary)", fontSize: "0.8rem" }}>
-            <span>Mean Time to Alert</span>
-            <Clock size={16} aria-hidden="true" />
-          </div>
-          <div className="mono" style={{ fontSize: "1.7rem", fontWeight: 700, marginBlockStart: "0.35rem", color: "var(--accent-primary)" }}>
-            {stats.mean_time_to_alert_seconds.toFixed(2)}s
-          </div>
-          <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)", marginBlockStart: "0.25rem" }}>
-            Attack start to SOC incident alert
-          </div>
-        </div>
-
-        <div className="card" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ alignSelf: "flex-start", color: "var(--text-secondary)", fontSize: "0.8rem", marginBlockEnd: "0.2rem" }}>
-            Fleet Risk Gauge
-          </div>
-          <RiskGauge score={stats.fleet_risk_score} riskLevel={stats.fleet_risk_level} />
-        </div>
-      </div>
-
-      <section className="card">
-        <div className="card-header">
-          <h2 className="card-title">Live Endpoint Behavioural Activity (WebSocket Stream)</h2>
-          <span className="mono" style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-            {telemetrySeries.length} live sample(s)
-          </span>
-        </div>
-        <div style={{ blockSize: "210px" }}>
-          <Line
-            data={liveActivityData}
-            options={{
-              responsive: true,
-              maintainAspectRatio: false,
-              animation: { duration: 150 },
-              plugins: { legend: { labels: { color: "#cbd5e1" } } },
-              scales: {
-                x: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.1)" } },
-                y: {
-                  beginAtZero: true,
-                  ticks: { color: "#94a3b8" },
-                  grid: { color: "rgba(148,163,184,0.1)" },
-                },
-              },
-            }}
-          />
-        </div>
-      </section>
-
-      <div className="charts-grid">
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">Incidents Over Time (7 Days)</h2>
-          </div>
-          <div style={{ blockSize: "240px" }}>
-            <Line
-              data={timelineData}
-              options={{
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { labels: { color: "#cbd5e1" } } },
-                scales: {
-                  x: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.1)" } },
-                  y: {
-                    beginAtZero: true,
-                    ticks: { color: "#94a3b8", precision: 0 },
-                    grid: { color: "rgba(148,163,184,0.1)" },
-                  },
-                },
-              }}
-            />
-          </div>
-        </section>
-
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">Detection Layer Breakdown</h2>
-          </div>
-          {layerTotal === 0 ? (
-            <p style={{ color: "var(--text-secondary)", paddingBlock: "3rem", textAlign: "center" }}>
-              No detections recorded yet. Run the safe simulation to see layer telemetry.
-            </p>
-          ) : (
-            <div style={{ blockSize: "240px", display: "grid", placeItems: "center" }}>
-              <Doughnut
-                data={layerData}
-                options={{
-                  responsive: true,
-                  maintainAspectRatio: false,
-                  plugins: { legend: { position: "bottom", labels: { color: "#cbd5e1" } } },
-                }}
+            {telemetryLoading && activeTelemetry.length === 0 ? (
+              <Skeleton className="snl-skel-chart" />
+            ) : activeTelemetry.length === 0 ? (
+              <EmptyState
+                icon={<Activity size={24} strokeWidth={1.5} />}
+                title={`No telemetry in the last ${telemetryWindow === "1m" ? "60s" : telemetryWindow}.`}
+                description="Agents stream behavioural feature windows every 5 seconds."
+                action={
+                  <Button size="sm" onClick={onOpenSimulation}>
+                    Generate telemetry
+                  </Button>
+                }
               />
-            </div>
-          )}
-        </section>
-      </div>
-
-      <div className="two-col-grid">
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">Top Affected Machines</h2>
-            <Cpu size={16} color="var(--text-secondary)" aria-hidden="true" />
-          </div>
-          {stats.top_affected_machines.length === 0 ? (
-            <p style={{ color: "var(--text-secondary)" }}>No hosts have triggered incidents yet.</p>
-          ) : (
-            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-              {stats.top_affected_machines.map((m) => (
-                <li
-                  key={m.agent_id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "0.55rem 0.75rem",
-                    background: "var(--bg-canvas)",
-                    borderRadius: "7px",
-                    border: "1px solid var(--border-subtle)",
-                  }}
-                >
-                  <div>
-                    <div className="mono" style={{ fontWeight: 600 }}>
-                      {m.hostname}
-                    </div>
-                    <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                      Last alert: {new Date(m.last_incident_at).toLocaleString()}
-                    </div>
-                  </div>
-                  <span className="badge badge-high">{m.incident_count} incidents</span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {modelMeta && (
-            <div
-              style={{
-                marginBlockStart: "1rem",
-                padding: "0.75rem",
-                borderRadius: "8px",
-                background: "var(--bg-canvas)",
-                border: "1px solid var(--border-subtle)",
-                fontSize: "0.8rem",
-              }}
-            >
-              <div style={{ fontWeight: 600, marginBlockEnd: "0.25rem" }}>
-                Central ML Model: <span className="mono">{modelMeta.version}</span>
+            ) : (
+              <div className="snl-chart-box">
+                <Line data={lineData} options={baseLineOptions(chartsAnimatedRef.current)} />
               </div>
-              <div style={{ color: "var(--text-secondary)" }}>
-                Holdout Accuracy {(modelMeta.accuracy * 100).toFixed(1)}% • Precision{" "}
-                {(modelMeta.precision * 100).toFixed(1)}% • Recall {(modelMeta.recall * 100).toFixed(1)}%
+            )}
+          </Card>
+        </div>
+
+        <div className="snl-col-4">
+          <Card title="Detection Layer Breakdown" meta="Confirmed incidents by trigger source">
+            <div className="snl-donut-layout">
+              <div className="snl-donut-canvas-wrap">
+                <Doughnut
+                  data={doughnutData}
+                  options={baseDoughnutOptions(chartsAnimatedRef.current)}
+                />
+                <div className="snl-donut-center">
+                  <span className="snl-donut-center-num">{totalDetections}</span>
+                  <span className="snl-donut-center-label">Detections</span>
+                </div>
+              </div>
+
+              <div className="snl-legend-list">
+                <div className="snl-legend-row">
+                  <span className="snl-legend-name">
+                    <span className="snl-legend-dot is-critical" />
+                    Both layers
+                  </span>
+                  <span className="mono">{layerTotals.both}</span>
+                </div>
+                <div className="snl-legend-row">
+                  <span className="snl-legend-name">
+                    <span className="snl-legend-dot is-high" />
+                    Rules only
+                  </span>
+                  <span className="mono">{layerTotals.rule}</span>
+                </div>
+                <div className="snl-legend-row">
+                  <span className="snl-legend-name">
+                    <span className="snl-legend-dot is-accent" />
+                    ML model
+                  </span>
+                  <span className="mono">{layerTotals.ml}</span>
+                </div>
               </div>
             </div>
-          )}
-        </section>
+          </Card>
+        </div>
 
-        <section className="card">
-          <div className="card-header">
-            <h2 className="card-title">Live Telemetry & Event Stream</h2>
-            <Activity size={16} color="var(--accent-primary)" aria-hidden="true" />
-          </div>
-          {events.length === 0 ? (
-            <p style={{ color: "var(--text-secondary)" }}>
-              Listening on organization WebSocket... Agent heartbeats, telemetry bursts, and alerts appear here in real time.
-            </p>
-          ) : (
-            <ul
-              className="scroller"
-              style={{
-                listStyle: "none",
-                margin: 0,
-                padding: 0,
-                display: "flex",
-                flexDirection: "column",
-                gap: "0.45rem",
-                maxBlockSize: "260px",
-                overflowY: "auto",
-              }}
-            >
-              {events.slice(0, 15).map((ev) => (
-                <li
-                  key={ev.id}
-                  style={{
-                    padding: "0.5rem 0.7rem",
-                    borderRadius: "6px",
-                    background: "var(--bg-canvas)",
-                    border: "1px solid var(--border-subtle)",
-                    fontSize: "0.78rem",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem" }}>
-                    <span className="mono" style={{ color: ev.type === "incident.created" ? "#f87171" : "var(--accent-primary)" }}>
-                      {ev.type}
-                    </span>
-                    <span className="mono" style={{ color: "var(--text-muted)" }}>
-                      {new Date(ev.timestamp).toLocaleTimeString()}
-                    </span>
+        <div className="snl-col-7">
+          <Card
+            title="Incidents Over Time"
+            meta="Daily incident cadence vs critical escalations"
+            actions={
+              <Tabs value={String(days)} onValueChange={(v) => setDays(v === "14" ? 14 : 7)}>
+                <TabsList>
+                  <TabsTrigger value="7">7d</TabsTrigger>
+                  <TabsTrigger value="14">14d</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            }
+          >
+            <div className="snl-chart-box">
+              <Bar data={barData} options={baseBarOptions(chartsAnimatedRef.current)} />
+            </div>
+          </Card>
+        </div>
+
+        <div className="snl-col-5">
+          <Card title="Most Targeted Machines" meta="Ranked by historical incident count">
+            {!stats?.top_affected_machines.length ? (
+              <EmptyState
+                title="No machine incidents logged"
+                description="Affected hosts will rank here automatically when alerts occur."
+              />
+            ) : (
+              <div className="snl-rank-list">
+                {stats.top_affected_machines.slice(0, 5).map((m) => {
+                  const pct = Math.round((m.incident_count / maxMachineCount) * 100);
+                  return (
+                    <div key={m.agent_id} className="snl-rank-row">
+                      <div className="snl-rank-top">
+                        <span className="mono">{m.hostname}</span>
+                        <span className="snl-row snl-text-xs snl-muted">
+                          <RelativeTime value={m.last_incident_at} />
+                          <strong className="mono snl-text-primary">
+                            {m.incident_count}
+                          </strong>
+                        </span>
+                      </div>
+                      <progress
+                        className="snl-progress"
+                        value={pct}
+                        max={100}
+                        aria-label={`${m.hostname} incident share`}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </div>
+
+        <div className="snl-col-12">
+          <Card
+            title="Recent Activity Timeline"
+            meta="Latest incidents across your organization"
+            actions={
+              <Button size="sm" variant="ghost" onClick={onOpenIncidents}>
+                View all
+              </Button>
+            }
+          >
+            {recentIncidents.length === 0 ? (
+              <EmptyState
+                title="No incidents yet"
+                description="Run an attack drill in Attack simulation to generate live detections."
+              />
+            ) : (
+              <div className="snl-feed-list">
+                {recentIncidents.map((inc) => (
+                  <div key={inc.id} className="snl-feed-row">
+                    <SeverityBadge score={inc.risk_score} fallbackSeverity={inc.severity} />
+                    <div className="snl-feed-main">
+                      <div className="snl-feed-title">{inc.title}</div>
+                      <div className="snl-feed-sub">
+                        <span className="mono">{inc.hostname}</span> ·{" "}
+                        {formatProcessLabel(inc.process_name, inc.process_pid)} · score{" "}
+                        <span className="mono">{inc.risk_score}</span>
+                      </div>
+                    </div>
+                    <div className="snl-row">
+                      <Badge tone={inc.status === "resolved" ? "ok" : inc.status === "acknowledged" ? "accent" : "neutral"}>
+                        {inc.status}
+                      </Badge>
+                      <RelativeTime value={inc.detected_at} className="snl-text-xs snl-muted" />
+                    </div>
                   </div>
-                  <div className="mono" style={{ color: "var(--text-secondary)", marginBlockStart: "0.15rem" }}>
-                    {String(ev.data.hostname || ev.data.agent_id || "")}{" "}
-                    {ev.data.process_name
-                      ? `[${ev.data.process_name}${ev.data.process_pid ? `:${ev.data.process_pid}` : ""}] `
-                      : ""}
-                    {ev.data.events_per_sec !== undefined
-                      ? `| ${ev.data.events_per_sec} ev/s | entropy ${ev.data.avg_entropy} | ${ev.data.risk_level || "Low"}`
-                      : ev.data.title
-                      ? `— ${ev.data.title}`
-                      : ev.data.result_message
-                      ? `— ${ev.data.result_message}`
-                      : ""}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
       </div>
     </div>
   );

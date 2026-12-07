@@ -194,6 +194,25 @@ class TelemetryIngestResponse(BaseModel):
     mtta_seconds: Optional[float] = None
 
 
+class TelemetrySampleOut(BaseModel):
+    id: str
+    agent_id: str
+    hostname: str
+    recorded_at: datetime
+    events_per_sec: float
+    renames_per_sec: float
+    avg_entropy: float
+    new_file_rate: float
+    extension_change_rate: float
+    ransom_note_count: int
+    process_name: Optional[str] = None
+    process_pid: Optional[int] = None
+    ml_probability: float
+    risk_score: int
+    risk_level: RiskLevelType
+    is_ransomware: bool
+
+
 class IncidentOut(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 

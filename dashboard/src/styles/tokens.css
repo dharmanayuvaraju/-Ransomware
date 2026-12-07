@@ -1,0 +1,285 @@
+:root {
+  color-scheme: dark;
+
+  /* Surface & Border Palette */
+  --bg: #0B0D10;
+  --surface: #111418;
+  --surface-raised: #161A20;
+  --surface-hover: #14181E;
+  --border: #1F242C;
+  --border-hover: #2A313B;
+
+  /* Text Palette */
+  --text: #E6E8EB;
+  --text-muted: #8B93A1;
+  --text-faint: #5B6370;
+
+  /* Brand Accent (single color across whole app) */
+  --accent: #4CC3D9;
+  --accent-soft: rgba(76, 195, 217, 0.12);
+  --accent-border: rgba(76, 195, 217, 0.28);
+
+  /* Semantic Status & Severity */
+  --critical: #F0524F;
+  --critical-soft: rgba(240, 82, 79, 0.12);
+  --critical-border: rgba(240, 82, 79, 0.24);
+
+  --high: #F08A3C;
+  --high-soft: rgba(240, 138, 60, 0.12);
+  --high-border: rgba(240, 138, 60, 0.24);
+
+  --medium: #E3B341;
+  --medium-soft: rgba(227, 179, 65, 0.12);
+  --medium-border: rgba(227, 179, 65, 0.24);
+
+  --low: #4BA3FF;
+  --low-soft: rgba(75, 163, 255, 0.12);
+  --low-border: rgba(75, 163, 255, 0.24);
+
+  --ok: #3FB68B;
+  --ok-soft: rgba(63, 182, 139, 0.12);
+  --ok-border: rgba(63, 182, 139, 0.24);
+
+  --neutral-soft: rgba(139, 147, 161, 0.12);
+  --neutral-border: rgba(139, 147, 161, 0.24);
+
+  /* Typography */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+
+  /* 4px Spacing Grid */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radii */
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --radius-dialog: 10px;
+
+  /* Layout Dimensions */
+  --sidebar-width: 232px;
+  --sidebar-collapsed: 56px;
+  --topbar-height: 48px;
+  --drawer-width: 560px;
+
+  /* Motion Curves & Durations */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-press: 100ms;
+  --dur-hover: 120ms;
+  --dur-enter: 150ms;
+  --dur-drawer: 160ms;
+  --dur-shell: 250ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Custom thin dark scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-hover);
+}
+
+/* Restrained motion keyframes (enabled only when user permits motion) */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes sentinelShellEnter {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes sentinelPageEnter {
+    from {
+      opacity: 0;
+      transform: translateY(2px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes sentinelShimmer {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+
+  @keyframes sentinelDrawerIn {
+    from {
+      opacity: 0;
+      transform: translateX(18px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes sentinelDrawerOut {
+    from {
+      opacity: 1;
+      transform: translateX(0);
+    }
+    to {
+      opacity: 0;
+      transform: translateX(18px);
+    }
+  }
+
+  @keyframes sentinelDialogIn {
+    from {
+      opacity: 0;
+      transform: translate(-50%, -48%) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+  }
+
+  @keyframes sentinelDialogOut {
+    from {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: translate(-50%, -48%) scale(0.98);
+    }
+  }
+
+  @keyframes sentinelToastUp {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes sentinelOverlayIn {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes sentinelOverlayOut {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes sentinelPulseDot {
+    0%,
+    100% {
+      opacity: 1;
+      box-shadow: 0 0 0 0 currentColor;
+    }
+    50% {
+      opacity: 0.65;
+      box-shadow: 0 0 0 4px transparent;
+    }
+  }
+
+  @keyframes sentinelSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes sentinelSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}

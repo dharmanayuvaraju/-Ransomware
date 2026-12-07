@@ -186,10 +186,32 @@ export interface ModelMetadata {
 
 export interface LiveTelemetryPoint {
   time: string;
+  recorded_at?: string;
   events_per_sec: number;
   renames_per_sec: number;
   avg_entropy: number;
+  risk_score?: number;
   risk_level: RiskLevelType;
+  hostname?: string;
+}
+
+export interface TelemetrySampleRecord {
+  id: string;
+  agent_id: string;
+  hostname: string;
+  recorded_at: string;
+  events_per_sec: number;
+  renames_per_sec: number;
+  avg_entropy: number;
+  new_file_rate: number;
+  extension_change_rate: number;
+  ransom_note_count: number;
+  process_name: string | null;
+  process_pid: number | null;
+  ml_probability: number;
+  risk_score: number;
+  risk_level: RiskLevelType;
+  is_ransomware: boolean;
 }
 
 export interface LiveEvent {

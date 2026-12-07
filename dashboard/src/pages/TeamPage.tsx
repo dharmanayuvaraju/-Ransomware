@@ -1,41 +1,59 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Plus, Trash2, Users } from "lucide-react";
+import { Shield, Trash2, UserPlus } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type { RoleType, TeamMember } from "../api/types";
-import { Modal } from "../components/Modal";
 import { useAuth } from "../context/AuthContext";
 import { useLiveEvents } from "../context/LiveEventsContext";
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  DataTable,
+  Dialog,
+  IconButton,
+  RelativeTime,
+  Select,
+  SkeletonTable,
+  type ColumnDef,
+} from "../ui";
+
+const ROLE_MATRIX = [
+  { capability: "View telemetry, machines & incidents", owner: true, admin: true, analyst: true },
+  { capability: "Acknowledge & resolve incidents", owner: true, admin: true, analyst: false },
+  { capability: "Stop remote process & backup folder", owner: true, admin: true, analyst: false },
+  { capability: "Create / revoke enrollment keys", owner: true, admin: true, analyst: false },
+  { capability: "Manage team roles & members", owner: true, admin: false, analyst: false },
+];
 
 export function TeamPage() {
-  const { token, activeOrg, user, canWrite, isOwner } = useAuth();
+  const { token, activeOrg, user, isOwner } = useAuth();
   const { notify } = useLiveEvents();
+
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
-  const [password, setPassword] = useState("");
+  const [password, setPassword] = useState("SentinelDemo!2026");
   const [role, setRole] = useState<RoleType>("analyst");
   const [submitting, setSubmitting] = useState(false);
-  const [inviteErr, setInviteErr] = useState("");
+  const [confirmRemove, setConfirmRemove] = useState<TeamMember | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const loadMembers = useCallback(async () => {
     if (!token || !activeOrg) return;
-    setError("");
     try {
       const list = await api.listMembers(token, activeOrg.id);
       setMembers(list);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load team members");
+      notify("Failed to load team", err instanceof ApiError ? err.message : "Error", true);
     } finally {
       setLoading(false);
     }
-  }, [token, activeOrg]);
+  }, [token, activeOrg, notify]);
 
   useEffect(() => {
-    setLoading(true);
     void loadMembers();
   }, [loadMembers]);
 
@@ -43,222 +61,245 @@ export function TeamPage() {
     e.preventDefault();
     if (!token || !activeOrg) return;
     setSubmitting(true);
-    setInviteErr("");
     try {
-      await api.inviteMember(token, activeOrg.id, {
-        email: email.trim(),
-        full_name: fullName.trim() || undefined,
+      const added = await api.inviteMember(token, activeOrg.id, {
+        email,
+        full_name: fullName || undefined,
         password: password || undefined,
         role,
       });
+      setMembers((prev) => [...prev, added]);
       setEmail("");
       setFullName("");
-      setPassword("");
-      setRole("analyst");
       setInviteOpen(false);
-      notify("Member Added", `Granted ${role} access in ${activeOrg.name}`);
-      await loadMembers();
+      notify("Member added", `${added.email} (${added.role})`);
     } catch (err) {
-      setInviteErr(err instanceof ApiError ? err.message : "Failed to add member");
+      notify("Invite failed", err instanceof ApiError ? err.message : "Error", true);
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleRoleChange = async (userId: string, nextRole: RoleType) => {
+  const handleRoleChange = async (member: TeamMember, nextRole: RoleType) => {
     if (!token || !activeOrg) return;
     try {
-      await api.updateMemberRole(token, activeOrg.id, userId, nextRole);
-      notify("Role Updated", `Updated role to ${nextRole}`);
-      await loadMembers();
+      const updated = await api.updateMemberRole(token, activeOrg.id, member.user_id, nextRole);
+      setMembers((prev) => prev.map((m) => (m.user_id === updated.user_id ? updated : m)));
+      notify("Role updated", `${member.email} -> ${nextRole}`);
     } catch (err) {
-      notify("Update Denied", err instanceof ApiError ? err.message : "Role change failed", true);
+      notify("Role update failed", err instanceof ApiError ? err.message : "Error", true);
     }
   };
 
-  const handleRemove = async (userId: string, memberEmail: string) => {
-    if (!token || !activeOrg) return;
-    try {
-      await api.removeMember(token, activeOrg.id, userId);
-      notify("Member Removed", `${memberEmail} removed from ${activeOrg.name}`);
-      await loadMembers();
-    } catch (err) {
-      notify("Remove Denied", err instanceof ApiError ? err.message : "Failed to remove member", true);
-    }
-  };
+  const columns: ColumnDef<TeamMember>[] = [
+    {
+      key: "member",
+      header: "Operator",
+      render: (m) => (
+        <div className="snl-stack-xs">
+          <span className="snl-text-sm snl-fw-medium">
+            {m.full_name} {m.user_id === user?.id ? <Badge>You</Badge> : null}
+          </span>
+          <span className="mono snl-text-xs snl-muted">{m.email}</span>
+        </div>
+      ),
+    },
+    {
+      key: "role",
+      header: "Role",
+      render: (m) =>
+        isOwner && m.user_id !== user?.id ? (
+          <Select
+            ariaLabel={`Role for ${m.email}`}
+            value={m.role}
+            onValueChange={(v) => void handleRoleChange(m, v as RoleType)}
+            options={[
+              { value: "owner", label: "Owner" },
+              { value: "admin", label: "Admin" },
+              { value: "analyst", label: "Analyst" },
+            ]}
+          />
+        ) : (
+          <Badge tone={m.role === "owner" ? "accent" : m.role === "admin" ? "ok" : "neutral"}>
+            {m.role}
+          </Badge>
+        ),
+    },
+    {
+      key: "joined",
+      header: "Joined",
+      render: (m) => <RelativeTime value={m.joined_at} className="snl-text-xs snl-muted" />,
+    },
+    {
+      key: "actions",
+      header: "",
+      render: (m) =>
+        isOwner && m.user_id !== user?.id ? (
+          <IconButton
+            size="sm"
+            variant="danger"
+            aria-label={`Remove ${m.email}`}
+            onClick={() => setConfirmRemove(m)}
+          >
+            <Trash2 size={14} strokeWidth={1.5} />
+          </IconButton>
+        ) : null,
+    },
+  ];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
+    <div className="snl-stack-lg">
+      <div className="snl-page-header">
         <div>
-          <h1 style={{ fontSize: "1.35rem", fontWeight: 700 }}>Team & Role-Based Access Control</h1>
-          <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>
-            Manage SOC operators for {activeOrg?.name} (Owner, Admin, Analyst read-only)
+          <h1 className="snl-page-title">Team</h1>
+          <p className="snl-page-subtitle">
+            Manage operator membership and tenant role-based access control for {activeOrg?.name}.
           </p>
         </div>
-        {canWrite && (
-          <button type="button" className="btn btn-primary" onClick={() => setInviteOpen(true)}>
-            <Plus size={15} aria-hidden="true" />
-            Invite Member
-          </button>
+        {isOwner && (
+          <div className="snl-page-actions">
+            <Button variant="primary" onClick={() => setInviteOpen(true)}>
+              <UserPlus size={15} strokeWidth={1.75} />
+              <span>Add operator</span>
+            </Button>
+          </div>
         )}
       </div>
 
-      {error && (
-        <div className="card" role="alert" style={{ color: "#fca5a5" }}>
-          {error}
-        </div>
+      {loading ? (
+        <SkeletonTable rows={4} />
+      ) : (
+        <DataTable data={members} columns={columns} rowKey={(m) => m.user_id} />
       )}
 
-      <section className="card">
-        <div className="card-header">
-          <h2 className="card-title">Organization Members ({members.length})</h2>
-          <Users size={16} color="var(--text-secondary)" aria-hidden="true" />
-        </div>
-        {loading && members.length === 0 ? (
-          <p style={{ color: "var(--text-secondary)" }}>Loading team roster...</p>
-        ) : (
-          <div tabIndex={0} role="region" aria-labelledby="team-table-caption" className="table-wrapper scroller">
-            <table className="soc-table">
-              <caption id="team-table-caption">Members of {activeOrg?.name}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Operator</th>
-                  <th scope="col">Email</th>
-                  <th scope="col">Role</th>
-                  <th scope="col">Joined</th>
-                  {canWrite && <th scope="col">Actions</th>}
+      <Card
+        title="RBAC Permissions Matrix"
+        meta="Tenant capabilities enforced on every server endpoint"
+        actions={<Shield size={16} strokeWidth={1.5} className="snl-faint" />}
+      >
+        <div className="snl-table-scroll">
+          <table className="snl-table is-compact">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th>Owner</th>
+                <th>Admin</th>
+                <th>Analyst</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ROLE_MATRIX.map((row) => (
+                <tr key={row.capability}>
+                  <td>{row.capability}</td>
+                  <td>{row.owner ? <Badge tone="ok">Allow</Badge> : <span className="snl-faint">—</span>}</td>
+                  <td>{row.admin ? <Badge tone="ok">Allow</Badge> : <span className="snl-faint">—</span>}</td>
+                  <td>{row.analyst ? <Badge tone="ok">Allow</Badge> : <span className="snl-faint">—</span>}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {members.map((m) => (
-                  <tr key={m.user_id}>
-                    <td data-label="Operator" style={{ fontWeight: 600 }}>
-                      {m.full_name}
-                      {m.user_id === user?.id && (
-                        <span className="badge badge-low" style={{ marginInlineStart: "0.45rem" }}>
-                          You
-                        </span>
-                      )}
-                    </td>
-                    <td data-label="Email" className="mono" style={{ fontSize: "0.8rem" }}>
-                      {m.email}
-                    </td>
-                    <td data-label="Role">
-                      {isOwner && m.user_id !== user?.id ? (
-                        <select
-                          aria-label={`Role for ${m.email}`}
-                          className="select"
-                          style={{ inlineSize: "auto" }}
-                          value={m.role}
-                          onChange={(e) => void handleRoleChange(m.user_id, e.target.value as RoleType)}
-                        >
-                          <option value="owner">owner</option>
-                          <option value="admin">admin</option>
-                          <option value="analyst">analyst</option>
-                        </select>
-                      ) : (
-                        <span className="badge badge-low">{m.role}</span>
-                      )}
-                    </td>
-                    <td data-label="Joined" className="mono" style={{ fontSize: "0.8rem" }}>
-                      {new Date(m.joined_at).toLocaleDateString()}
-                    </td>
-                    {canWrite && (
-                      <td data-label="Actions">
-                        {m.user_id !== user?.id && (m.role !== "owner" || isOwner) && (
-                          <button
-                            type="button"
-                            className="btn btn-danger"
-                            aria-label={`Remove ${m.email}`}
-                            onClick={() => void handleRemove(m.user_id, m.email)}
-                          >
-                            <Trash2 size={14} aria-hidden="true" />
-                          </button>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
-      <Modal open={inviteOpen} onClose={() => setInviteOpen(false)} title="Invite Team Member">
-        <form onSubmit={handleInvite} style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
-          <div className="field-group">
-            <label htmlFor="invite-email" className="field-label">
-              Email Address
+      <Dialog
+        open={inviteOpen}
+        onOpenChange={setInviteOpen}
+        title="Add team operator"
+        description="Assign an existing Sentinel user or provision credentials for this organization."
+      >
+        <form onSubmit={handleInvite} className="snl-stack-md">
+          <div className="snl-field">
+            <label htmlFor="invite-email" className="snl-label">
+              Email address
             </label>
             <input
               id="invite-email"
               type="email"
-              className="input"
               required
+              className="snl-input"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              autoFocus
+              placeholder="analyst2@acme.demo"
             />
           </div>
-          <div className="field-group">
-            <label htmlFor="invite-name" className="field-label">
-              Full Name (for new accounts)
-            </label>
-            <input
-              id="invite-name"
-              className="input"
-              placeholder="e.g., Jordan Lee"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-            />
+          <div className="snl-split-2">
+            <div className="snl-field">
+              <label htmlFor="invite-name" className="snl-label">
+                Full name
+              </label>
+              <input
+                id="invite-name"
+                className="snl-input"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Jordan Blake"
+              />
+            </div>
+            <div className="snl-field">
+              <label className="snl-label">Role</label>
+              <Select
+                ariaLabel="Operator role"
+                value={role}
+                onValueChange={(v) => setRole(v as RoleType)}
+                options={[
+                  { value: "analyst", label: "Analyst (read-only)" },
+                  { value: "admin", label: "Admin" },
+                  { value: "owner", label: "Owner" },
+                ]}
+              />
+            </div>
           </div>
-          <div className="field-group">
-            <label htmlFor="invite-password" className="field-label">
-              Temporary Password (for new accounts, min 8 chars)
+          <div className="snl-field">
+            <label htmlFor="invite-pass" className="snl-label">
+              Initial password (for new users)
             </label>
             <input
-              id="invite-password"
+              id="invite-pass"
               type="password"
-              className="input"
+              className="snl-input"
               minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
           </div>
-          <div className="field-group">
-            <label htmlFor="invite-role" className="field-label">
-              Organization Role
-            </label>
-            <select
-              id="invite-role"
-              className="select"
-              value={role}
-              onChange={(e) => setRole(e.target.value as RoleType)}
-            >
-              <option value="analyst">analyst (read-only)</option>
-              <option value="admin">admin (manage fleet & incidents)</option>
-              {isOwner && <option value="owner">owner (full tenant control)</option>}
-            </select>
-          </div>
-
-          {inviteErr && (
-            <div role="alert" style={{ color: "#fca5a5", fontSize: "0.83rem" }}>
-              {inviteErr}
+          <div className="snl-row-between">
+            <span />
+            <div className="snl-row">
+              <Button variant="ghost" onClick={() => setInviteOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" loading={submitting}>
+                Add member
+              </Button>
             </div>
-          )}
-
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.6rem" }}>
-            <button type="button" className="btn" onClick={() => setInviteOpen(false)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? "Adding..." : "Add to Team"}
-            </button>
           </div>
         </form>
-      </Modal>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmRemove)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmRemove(null);
+        }}
+        title={`Remove ${confirmRemove?.email}?`}
+        description="Revokes this user's membership and access to this organization immediately."
+        confirmLabel="Remove member"
+        loading={busy}
+        onConfirm={async () => {
+          if (!token || !activeOrg || !confirmRemove) return;
+          setBusy(true);
+          try {
+            await api.removeMember(token, activeOrg.id, confirmRemove.user_id);
+            setMembers((prev) => prev.filter((m) => m.user_id !== confirmRemove.user_id));
+            notify("Member removed", confirmRemove.email);
+          } catch (err) {
+            notify("Remove failed", err instanceof ApiError ? err.message : "Error", true);
+          } finally {
+            setBusy(false);
+            setConfirmRemove(null);
+          }
+        }}
+      />
     </div>
   );
 }

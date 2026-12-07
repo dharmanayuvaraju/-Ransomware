@@ -11,15 +11,16 @@ import { ModelPage } from "./pages/ModelPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { SimulationPage } from "./pages/SimulationPage";
 import { TeamPage } from "./pages/TeamPage";
+import { Skeleton, TooltipProvider } from "./ui";
 
 const TAB_TITLES: Record<NavTab, string> = {
-  overview: "SOC Overview | Sentinel",
-  agents: "Protected Machines | Sentinel",
-  incidents: "Incident Timeline | Sentinel",
-  model: "ML Model & Metrics | Sentinel",
-  alerts: "Alert Settings | Sentinel",
-  team: "Team & RBAC | Sentinel",
-  simulation: "Safe Attack Demo | Sentinel",
+  overview: "Overview — Sentinel",
+  incidents: "Incidents — Sentinel",
+  agents: "Machines — Sentinel",
+  model: "Model — Sentinel",
+  alerts: "Alert rules — Sentinel",
+  simulation: "Attack simulation — Sentinel",
+  team: "Team — Sentinel",
 };
 
 function AuthenticatedApp() {
@@ -29,7 +30,7 @@ function AuthenticatedApp() {
   const [openIncidents, setOpenIncidents] = useState(0);
 
   useEffect(() => {
-    document.title = user ? TAB_TITLES[tab] : "Sign In | Sentinel SOC";
+    document.title = user ? TAB_TITLES[tab] : "Sign in — Sentinel";
   }, [tab, user]);
 
   useEffect(() => {
@@ -42,8 +43,14 @@ function AuthenticatedApp() {
 
   if (loading) {
     return (
-      <main style={{ minBlockSize: "100dvh", display: "grid", placeItems: "center" }}>
-        <p style={{ color: "var(--text-secondary)" }}>Initializing Sentinel SOC session...</p>
+      <main className="snl-content">
+        <div className="snl-kpi-grid">
+          <Skeleton className="snl-skel-stat" />
+          <Skeleton className="snl-skel-stat" />
+          <Skeleton className="snl-skel-stat" />
+          <Skeleton className="snl-skel-stat" />
+        </div>
+        <Skeleton className="snl-skel-chart" />
       </main>
     );
   }
@@ -54,23 +61,30 @@ function AuthenticatedApp() {
 
   return (
     <Layout activeTab={tab} onSelectTab={setTab} openIncidentCount={openIncidents}>
-      {tab === "overview" && <OverviewPage onOpenIncidents={() => setTab("incidents")} />}
-      {tab === "agents" && <AgentsPage />}
+      {tab === "overview" && (
+        <OverviewPage
+          onOpenIncidents={() => setTab("incidents")}
+          onOpenSimulation={() => setTab("simulation")}
+        />
+      )}
       {tab === "incidents" && <IncidentsPage />}
+      {tab === "agents" && <AgentsPage />}
       {tab === "model" && <ModelPage />}
       {tab === "alerts" && <AlertsPage />}
-      {tab === "team" && <TeamPage />}
       {tab === "simulation" && <SimulationPage onOpenIncidents={() => setTab("incidents")} />}
+      {tab === "team" && <TeamPage />}
     </Layout>
   );
 }
 
 export default function App() {
   return (
-    <AuthProvider>
-      <LiveEventsProvider>
-        <AuthenticatedApp />
-      </LiveEventsProvider>
-    </AuthProvider>
+    <TooltipProvider>
+      <AuthProvider>
+        <LiveEventsProvider>
+          <AuthenticatedApp />
+        </LiveEventsProvider>
+      </AuthProvider>
+    </TooltipProvider>
   );
 }
