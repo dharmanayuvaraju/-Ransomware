@@ -167,6 +167,24 @@ export const api = {
       orgId
     ),
 
+  backupIncidentFolder: (token: string, orgId: string, incidentId: string) =>
+    request<AgentCommand>(`/incidents/${incidentId}/backup`, { method: "POST" }, token, orgId),
+
+  backupAgentFolder: (token: string, orgId: string, agentId: string) =>
+    request<AgentCommand>(`/agents/${agentId}/backup`, { method: "POST" }, token, orgId),
+
+  restoreAgentSandbox: (token: string, orgId: string, agentId: string) =>
+    request<AgentCommand>(`/agents/${agentId}/restore-sandbox`, { method: "POST" }, token, orgId),
+
+  fetchModelChartUrl: async (token: string, chart: "confusion-matrix" | "feature-importance") => {
+    const res = await fetch(`${API_BASE}/models/${chart}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new ApiError(res.status, `Failed to load ${chart} chart`);
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+
   listIncidentCommands: (token: string, orgId: string, incidentId: string) =>
     request<AgentCommand[]>(`/incidents/${incidentId}/commands`, {}, token, orgId),
 

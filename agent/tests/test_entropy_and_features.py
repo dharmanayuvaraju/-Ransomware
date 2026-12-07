@@ -2,7 +2,7 @@
 
 import os
 from sentinel_agent.entropy import compute_file_entropy, shannon_entropy
-from sentinel_agent.features import SlidingWindowExtractor, did_extension_change
+from sentinel_agent.features import SlidingWindowExtractor, did_extension_change, is_ransom_note_filename
 
 
 def test_shannon_entropy_bounds():
@@ -48,4 +48,34 @@ def test_sliding_window_extraction_and_pruning():
     assert feats.new_file_rate == 1 / 5.0
     assert 7.4 < feats.avg_entropy < 7.7
     assert did_extension_change("a.txt", "a.txt.locked") is True
+    assert did_extension_change("a.txt", "a.txt.encrypted") is True
     assert did_extension_change("a.txt", "b.txt") is False
+
+
+def test_ransom_note_filename_patterns_and_encrypted_renames():
+    for fname in (
+        "README.txt",
+        "HOW_TO_DECRYPT.txt",
+        "DECRYPT_INSTRUCTIONS.html",
+        "RECOVER_FILES.txt",
+    ):
+        assert is_ransom_note_filename(f"sandbox/sub/{fname}") is True
+
+    assert is_ransom_note_filename("sandbox/quarterly_report.csv") is False
+
+    ext = SlidingWindowExtractor(window_seconds=5.0)
+    base = 5000.0
+    for i in range(6):
+        ext.add_event(
+            "moved",
+            f"file_{i}.docx",
+            dest_path=f"file_{i}.docx.encrypted" if i % 2 else f"file_{i}.docx.locked",
+            entropy=7.9,
+            timestamp=base + i * 0.2,
+        )
+    ext.add_event("created", "DECRYPT_INSTRUCTIONS.txt", entropy=4.5, timestamp=base + 1.5)
+    feats = ext.extract(now=base + 2.0)
+    assert feats.renames_per_sec == 6 / 5.0
+    assert feats.extension_change_rate == 6 / 5.0
+    assert feats.new_file_rate == 1 / 5.0
+    assert feats.ransom_note_count == 1

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Lock, OctagonX, ShieldCheck, SquareTerminal } from "lucide-react";
+import { Archive, CheckCircle2, Lock, OctagonX, ShieldCheck, SquareTerminal } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type { AgentCommand, Incident, IncidentStatusType } from "../api/types";
 import { useAuth } from "../context/AuthContext";
@@ -26,6 +26,7 @@ export function IncidentDrawer({
   const { events, notify } = useLiveEvents();
   const [updating, setUpdating] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
   const [commands, setCommands] = useState<AgentCommand[]>([]);
 
   useEffect(() => {
@@ -64,6 +65,21 @@ export function IncidentDrawer({
       notify("Stop Failed", err instanceof ApiError ? err.message : "Could not stop process", true);
     } finally {
       setStopping(false);
+    }
+  };
+
+  const handleBackupNow = async () => {
+    if (!incident || !token || !activeOrg) return;
+    setBackingUp(true);
+    try {
+      const cmd = await api.backupIncidentFolder(token, activeOrg.id, incident.id);
+      setCommands((prev) => [cmd, ...prev]);
+      notify("Backup Queued", `Backing up untouched files on ${incident.hostname}`);
+      if (onRefresh) await onRefresh();
+    } catch (err) {
+      notify("Backup Failed", err instanceof ApiError ? err.message : "Could not queue backup", true);
+    } finally {
+      setBackingUp(false);
     }
   };
 
@@ -123,16 +139,29 @@ export function IncidentDrawer({
               )}
             </div>
 
-            {canWrite && incident.process_pid && !incident.response_actions.process_stopped && (
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={stopping}
-                onClick={() => void handleStopProcess()}
-              >
-                <OctagonX size={15} aria-hidden="true" />
-                {stopping ? "Stopping..." : `Stop Process (PID ${incident.process_pid})`}
-              </button>
+            {canWrite && (
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={backingUp}
+                  onClick={() => void handleBackupNow()}
+                >
+                  <Archive size={15} aria-hidden="true" />
+                  {backingUp ? "Backing up..." : "Backup Now"}
+                </button>
+                {incident.process_pid && !incident.response_actions.process_stopped && (
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    disabled={stopping}
+                    onClick={() => void handleStopProcess()}
+                  >
+                    <OctagonX size={15} aria-hidden="true" />
+                    {stopping ? "Stopping..." : `Stop Process (PID ${incident.process_pid})`}
+                  </button>
+                )}
+              </div>
             )}
           </div>
 

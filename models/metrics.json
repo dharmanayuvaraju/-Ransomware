@@ -1,0 +1,56 @@
+{
+  "version": "v1.0.0",
+  "algorithm": "RandomForestClassifier(n_estimators=150, max_depth=10)",
+  "accuracy": 0.9837,
+  "precision": 0.9869,
+  "recall": 0.9805,
+  "f1": 0.9837,
+  "confusion_matrix": [
+    [
+      150,
+      2
+    ],
+    [
+      3,
+      151
+    ]
+  ],
+  "cv_folds": 5,
+  "cv_metrics": {
+    "accuracy": {
+      "mean": 0.9869,
+      "std": 0.0087
+    },
+    "precision": {
+      "mean": 0.9857,
+      "std": 0.0135
+    },
+    "recall": {
+      "mean": 0.9886,
+      "std": 0.0097
+    },
+    "f1": {
+      "mean": 0.9871,
+      "std": 0.0085
+    }
+  },
+  "train_samples": 918,
+  "test_samples": 306,
+  "features": [
+    "events_per_sec",
+    "renames_per_sec",
+    "avg_entropy",
+    "new_file_rate",
+    "extension_change_rate",
+    "ransom_note_count"
+  ],
+  "feature_importances": {
+    "events_per_sec": 0.047,
+    "renames_per_sec": 0.2349,
+    "avg_entropy": 0.1093,
+    "new_file_rate": 0.0458,
+    "extension_change_rate": 0.4106,
+    "ransom_note_count": 0.1524
+  },
+  "trained_at": "2026-12-07T06:10:49.635494+00:00"
+}

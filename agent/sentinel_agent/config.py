@@ -43,6 +43,14 @@ class AgentSettings(BaseSettings):
         default=Path(".sentinel/model.pkl"),
         description="Local path where the Random Forest model artifact is stored.",
     )
+    events_db_path: Path = Field(
+        default=Path(__file__).resolve().parents[1] / ".sentinel" / "events.db",
+        description="Local SQLite database persisting all endpoint detections and actions.",
+    )
+    enable_popup: bool = Field(
+        default=True,
+        description="Show local Tkinter popup on High risk alerts when a display is available.",
+    )
     window_seconds: float = Field(default=5.0, ge=1.0, le=60.0)
     heartbeat_seconds: float = Field(default=10.0, ge=2.0, le=300.0)
     telemetry_interval_seconds: float = Field(default=1.0, ge=0.25, le=10.0)

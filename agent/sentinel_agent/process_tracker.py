@@ -39,21 +39,23 @@ class ProcessInfo:
 class ProcessTracker:
     """Attributes file events to active OS processes and supports safe PID termination."""
 
-    def __init__(self) -> None:
+    def __init__(self, scan_ttl_seconds: float = 1.0) -> None:
         self._own_pid = os.getpid()
+        self._scan_ttl = scan_ttl_seconds
         self._prev_write_bytes: Dict[int, int] = {}
+        self._last_scan_ts: float = 0.0
         self._last_match: Optional[Tuple[float, ProcessInfo]] = None
 
     def _safe_proc_info(self, proc: psutil.Process) -> Optional[ProcessInfo]:
         try:
             pid = proc.pid
-            if pid <= 1 or pid == self._own_pid:
+            if pid <= 4 or pid == self._own_pid:
                 return None
-            name = proc.name() or f"pid-{pid}"
+            name = proc.info.get("name") or proc.name() or f"pid-{pid}"
             if name.lower() in PROTECTED_PROCESS_NAMES:
                 return None
-            cmd_parts = proc.cmdline() or []
-            cmdline = " ".join(cmd_parts[:8])
+            cmd_parts = proc.info.get("cmdline") or []
+            cmdline = " ".join(cmd_parts[:8]) if cmd_parts else ""
             return ProcessInfo(pid=pid, name=name, cmdline=cmdline)
         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
             return None
@@ -65,6 +67,15 @@ class ProcessTracker:
         exclude_pids: Optional[Set[int]] = None,
     ) -> Optional[ProcessInfo]:
         """Identify the process writing/renaming ``target_path`` inside ``watch_root``."""
+        now_mono = time.monotonic()
+        if (
+            self._last_match is not None
+            and (now_mono - self._last_scan_ts) < self._scan_ttl
+            and psutil.pid_exists(self._last_match[1].pid)
+        ):
+            return self._last_match[1]
+
+        self._last_scan_ts = now_mono
         excluded = set(exclude_pids or set())
         excluded.add(self._own_pid)
 
@@ -81,55 +92,56 @@ class ProcessTracker:
         best_io_candidate: Optional[Tuple[int, ProcessInfo]] = None
         cmdline_candidate: Optional[ProcessInfo] = None
 
-        for proc in psutil.process_iter(["pid", "name"]):
+        for proc in psutil.process_iter(["pid", "name", "cmdline", "io_counters"]):
             if proc.pid in excluded or proc.pid <= 4:
                 continue
             info = self._safe_proc_info(proc)
             if not info:
                 continue
 
-            # 1. Exact open_files() match
-            try:
-                for opened in proc.open_files():
-                    op_lower = opened.path.lower()
-                    if op_lower == resolved_target or resolved_root in op_lower:
-                        self._last_match = (time.monotonic(), info)
-                        return info
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, OSError):
-                pass
-
-            # 2. Check command line targeting simulator / watched directory
+            # 1. Fast command-line correlation (e.g. simulator or script targeting watched folder)
             cmd_lower = info.cmdline.lower()
             if "sentinel_agent" in cmd_lower and "simulate" in cmd_lower:
                 cmdline_candidate = info
-            elif root_name and root_name in cmd_lower and "sentinel_agent.cli run" not in cmd_lower:
+            elif root_name and root_name in cmd_lower and "sentinel_agent.cli run" not in cmd_lower and "run_demo.py" not in cmd_lower:
                 if cmdline_candidate is None:
                     cmdline_candidate = info
 
-            # 3. Measure write_bytes delta via io_counters()
-            try:
-                io = proc.io_counters()
+            # 2. Fast I/O write_bytes delta check
+            io = proc.info.get("io_counters")
+            delta = 0
+            if io is not None:
                 prev = self._prev_write_bytes.get(proc.pid)
                 self._prev_write_bytes[proc.pid] = io.write_bytes
                 if prev is not None:
                     delta = io.write_bytes - prev
                     if delta > 0 and (best_io_candidate is None or delta > best_io_candidate[0]):
                         best_io_candidate = (delta, info)
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, AttributeError, OSError):
-                pass
+
+            # 3. Only inspect open_files() on actively writing or likely interpreter processes
+            if delta > 0 or cmdline_candidate == info or any(
+                k in info.name.lower() for k in ("python", "powershell", "cmd", "bash", "sh", "node")
+            ):
+                try:
+                    for opened in proc.open_files():
+                        op_lower = opened.path.lower()
+                        if op_lower == resolved_target or resolved_root in op_lower:
+                            self._last_match = (now_mono, info)
+                            return info
+                except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, OSError):
+                    pass
 
         if cmdline_candidate is not None:
-            self._last_match = (time.monotonic(), cmdline_candidate)
+            self._last_match = (now_mono, cmdline_candidate)
             return cmdline_candidate
 
         if best_io_candidate is not None:
-            self._last_match = (time.monotonic(), best_io_candidate[1])
+            self._last_match = (now_mono, best_io_candidate[1])
             return best_io_candidate[1]
 
-        # 4. Short-lived burst cache (valid for 2.5s while process still exists)
         if self._last_match is not None:
             ts, cached = self._last_match
-            if (time.monotonic() - ts) <= 2.5 and psutil.pid_exists(cached.pid):
+            if (now_mono - ts) <= 2.5 and psutil.pid_exists(cached.pid):
                 return cached
 
         return None

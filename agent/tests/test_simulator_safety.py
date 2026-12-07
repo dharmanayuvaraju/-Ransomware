@@ -1,5 +1,6 @@
 """Tests for safe simulator sandbox boundaries, ransom note drops, and reversible XOR restoration."""
 
+import hashlib
 from pathlib import Path
 import pytest
 
@@ -21,6 +22,10 @@ def test_sandbox_guard_blocks_unsafe_paths(tmp_path):
     outside.mkdir()
     with pytest.raises(SandboxSafetyError):
         assert_safe_sandbox_path(outside, allowed)
+
+    # Path traversal escaping sandbox
+    with pytest.raises(SandboxSafetyError):
+        assert_safe_sandbox_path(allowed / ".." / "other_folder", allowed)
 
     with pytest.raises(SandboxSafetyError):
         assert_safe_sandbox_path(Path.home(), allowed)
@@ -68,4 +73,6 @@ def test_simulator_mixed_extensions_ransom_notes_and_perfect_restore(tmp_path):
     for rel_path, expected_bytes in originals.items():
         restored_path = sandbox / rel_path
         assert restored_path.exists()
-        assert restored_path.read_bytes() == expected_bytes
+        actual_bytes = restored_path.read_bytes()
+        assert actual_bytes == expected_bytes
+        assert hashlib.sha256(actual_bytes).hexdigest() == hashlib.sha256(expected_bytes).hexdigest()

@@ -7,6 +7,8 @@ import { useAuth } from "../context/AuthContext";
 export function ModelPage() {
   const { token } = useAuth();
   const [meta, setMeta] = useState<ModelMetadata | null>(null);
+  const [cmImgUrl, setCmImgUrl] = useState<string | null>(null);
+  const [fiImgUrl, setFiImgUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -16,6 +18,18 @@ export function ModelPage() {
     try {
       const m = await api.getModelMetadata(token);
       setMeta(m);
+      const [cmUrl, fiUrl] = await Promise.all([
+        api.fetchModelChartUrl(token, "confusion-matrix").catch(() => null),
+        api.fetchModelChartUrl(token, "feature-importance").catch(() => null),
+      ]);
+      setCmImgUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return cmUrl;
+      });
+      setFiImgUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return fiUrl;
+      });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load ML model metadata");
     } finally {
@@ -71,7 +85,7 @@ export function ModelPage() {
         </button>
       </div>
 
-      {/* All 4 scalar metrics */}
+      {/* Holdout Metrics + 5-fold CV Mean +/- Std */}
       <div className="kpi-grid">
         <div className="card">
           <div className="field-label">Holdout Accuracy</div>
@@ -79,7 +93,11 @@ export function ModelPage() {
             {(meta.accuracy * 100).toFixed(2)}%
           </div>
           <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-            25% stratified test split ({meta.test_samples} samples)
+            {meta.cv_metrics?.accuracy
+              ? `${meta.cv_folds}-Fold CV: ${(meta.cv_metrics.accuracy.mean * 100).toFixed(2)}% ± ${(
+                  meta.cv_metrics.accuracy.std * 100
+                ).toFixed(2)}%`
+              : `25% stratified test (${meta.test_samples} samples)`}
           </div>
         </div>
         <div className="card">
@@ -88,7 +106,11 @@ export function ModelPage() {
             {(meta.precision * 100).toFixed(2)}%
           </div>
           <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-            Low false-positive rate on benign bursts
+            {meta.cv_metrics?.precision
+              ? `${meta.cv_folds}-Fold CV: ${(meta.cv_metrics.precision.mean * 100).toFixed(2)}% ± ${(
+                  meta.cv_metrics.precision.std * 100
+                ).toFixed(2)}%`
+              : "Low false-positive rate on benign bursts"}
           </div>
         </div>
         <div className="card">
@@ -97,7 +119,11 @@ export function ModelPage() {
             {(meta.recall * 100).toFixed(2)}%
           </div>
           <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-            Ransomware attack capture rate
+            {meta.cv_metrics?.recall
+              ? `${meta.cv_folds}-Fold CV: ${(meta.cv_metrics.recall.mean * 100).toFixed(2)}% ± ${(
+                  meta.cv_metrics.recall.std * 100
+                ).toFixed(2)}%`
+              : "Ransomware attack capture rate"}
           </div>
         </div>
         <div className="card">
@@ -106,21 +132,38 @@ export function ModelPage() {
             {(meta.f1 * 100).toFixed(2)}%
           </div>
           <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-            Harmonic mean of precision & recall
+            {meta.cv_metrics?.f1
+              ? `${meta.cv_folds}-Fold CV: ${(meta.cv_metrics.f1.mean * 100).toFixed(2)}% ± ${(
+                  meta.cv_metrics.f1.std * 100
+                ).toFixed(2)}%`
+              : "Harmonic mean of precision & recall"}
           </div>
         </div>
       </div>
 
       <div className="two-col-grid">
-        {/* 5th Metric: Confusion Matrix */}
         <section className="card">
           <div className="card-header">
-            <h2 className="card-title">Confusion Matrix (25% Holdout Set)</h2>
+            <h2 className="card-title">Confusion Matrix Heatmap (25% Holdout)</h2>
             <span className="badge badge-online">
               <CheckCircle2 size={13} aria-hidden="true" />
               {meta.train_samples} train / {meta.test_samples} test
             </span>
           </div>
+
+          {cmImgUrl && (
+            <img
+              src={cmImgUrl}
+              alt="Confusion matrix heatmap showing true positives, false positives, true negatives, and false negatives"
+              style={{
+                inlineSize: "100%",
+                maxInlineSize: "440px",
+                borderRadius: "8px",
+                border: "1px solid var(--border-subtle)",
+                marginBlockEnd: "0.85rem",
+              }}
+            />
+          )}
 
           <div tabIndex={0} role="region" aria-labelledby="cm-caption" className="table-wrapper">
             <table className="soc-table">
@@ -136,41 +179,48 @@ export function ModelPage() {
                 <tr>
                   <th scope="row">Actual: Benign (0)</th>
                   <td data-label="Pred: Benign" className="mono" style={{ color: "#34d399", fontWeight: 700 }}>
-                    {tn} (True Negative)
+                    {tn} (TN)
                   </td>
                   <td data-label="Pred: Ransomware" className="mono" style={{ color: fp > 0 ? "#f87171" : "var(--text-secondary)" }}>
-                    {fp} (False Positive)
+                    {fp} (FP)
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">Actual: Ransomware (1)</th>
                   <td data-label="Pred: Benign" className="mono" style={{ color: fn > 0 ? "#f87171" : "var(--text-secondary)" }}>
-                    {fn} (False Negative)
+                    {fn} (FN)
                   </td>
                   <td data-label="Pred: Ransomware" className="mono" style={{ color: "#34d399", fontWeight: 700 }}>
-                    {tp} (True Positive)
+                    {tp} (TP)
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
-
-          <div style={{ marginBlockStart: "0.85rem", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
-            Algorithm: <span className="mono">{meta.algorithm}</span>
-            <br />
-            Trained at: <span className="mono">{new Date(meta.trained_at).toLocaleString()}</span>
-          </div>
         </section>
 
-        {/* Feature Importances */}
         <section className="card">
           <div className="card-header">
-            <h2 className="card-title">Behavioural Feature Importances (Gini)</h2>
+            <h2 className="card-title">Feature Importance Chart</h2>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+
+          {fiImgUrl && (
+            <img
+              src={fiImgUrl}
+              alt="Horizontal bar chart of Random Forest behavioural feature importances"
+              style={{
+                inlineSize: "100%",
+                borderRadius: "8px",
+                border: "1px solid var(--border-subtle)",
+                marginBlockEnd: "0.85rem",
+              }}
+            />
+          )}
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
             {sortedImportances.map(([feat, weight]) => (
               <div key={feat}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem", marginBlockEnd: "0.25rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem", marginBlockEnd: "0.2rem" }}>
                   <span className="mono">{feat}</span>
                   <span className="mono" style={{ color: "var(--accent-primary)" }}>
                     {(weight * 100).toFixed(1)}%

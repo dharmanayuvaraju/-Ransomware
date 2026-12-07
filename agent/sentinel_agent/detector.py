@@ -31,7 +31,13 @@ class DetectionResult:
 
 
 class TwoLayerDetector:
-    """Scores sliding-window features with Layer 1 rules then Layer 2 Random Forest."""
+    """Scores sliding-window features with Layer 1 rules then Layer 2 Random Forest.
+
+    Risk Level Thresholds (0–100 ``risk_score``):
+      - ``Low``:    ``risk_score < 35`` and no rule/ML detection triggered.
+      - ``Medium``: ``35 <= risk_score < 70`` (or single-layer moderate anomaly).
+      - ``High``:   ``risk_score >= 70`` (or both layers fire / mass encryption + high entropy).
+    """
 
     def __init__(
         self,
@@ -171,23 +177,33 @@ class TwoLayerDetector:
         # Compute 0-100 risk score and Low / Medium / High risk level
         entropy_norm = min(max((features.avg_entropy - 4.0) / 4.0, 0.0), 1.0)
         rename_norm = min(features.renames_per_sec / max(self.rule_rename_threshold * 2, 1.0), 1.0)
-        note_boost = 25.0 if features.ransom_note_count >= 1 else 0.0
-        rule_score = (55.0 + note_boost) if rule_triggered else (20.0 * entropy_norm + 15.0 * rename_norm)
-        risk_score = int(min(100, round(max(ml_prob * 100.0, rule_score + ml_prob * 40.0))))
+        high_severity_rule = (
+            features.avg_entropy >= self.rule_entropy_threshold
+            and (
+                features.renames_per_sec >= self.rule_rename_threshold
+                or features.extension_change_rate >= self.rule_ext_change_threshold
+            )
+        )
+        if high_severity_rule:
+            rule_score = 78.0
+        elif rule_triggered:
+            rule_score = 50.0
+        else:
+            rule_score = 20.0 * entropy_norm + 15.0 * rename_norm
+
+        risk_score = int(min(100, round(max(ml_prob * 100.0, rule_score + ml_prob * 25.0))))
 
         if not is_ransomware:
             severity = "low" if risk_score >= 30 else "none"
             risk_level = "Medium" if risk_score >= 35 else "Low"
         elif (
-            layer == "both"
-            or ml_prob >= 0.85
-            or (features.renames_per_sec >= self.rule_rename_threshold * 2 and features.avg_entropy >= 7.2)
-            or (features.ransom_note_count >= 1 and (features.renames_per_sec >= 1.0 or features.avg_entropy >= 6.8))
+            risk_score >= 70
+            or layer == "both"
+            or ml_prob >= 0.80
+            or high_severity_rule
+            or (features.ransom_note_count >= 1 and (features.renames_per_sec >= 1.5 or features.avg_entropy >= 6.8))
         ):
             severity = "critical"
-            risk_level = "High"
-        elif rule_triggered or ml_prob >= 0.72:
-            severity = "high"
             risk_level = "High"
         else:
             severity = "medium"

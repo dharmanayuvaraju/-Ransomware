@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Copy, KeyRound, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { Archive, Copy, KeyRound, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type { Agent, EnrollmentKey } from "../api/types";
 import { Modal } from "../components/Modal";
@@ -87,6 +87,12 @@ export function AgentsPage() {
     await loadAll();
   };
 
+  const handleBackupAgent = async (agentId: string, hostname: string) => {
+    if (!token || !activeOrg) return;
+    await api.backupAgentFolder(token, activeOrg.id, agentId);
+    notify("Backup Queued", `Backing up clean files on ${hostname}`);
+  };
+
   const copyText = (txt: string) => {
     void navigator.clipboard.writeText(txt);
     notify("Copied", "Copied to clipboard");
@@ -163,7 +169,7 @@ export function AgentsPage() {
                         {ag.hostname}
                       </div>
                       <div className="mono" style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>
-                        {ag.api_key_prefix}... • v{ag.agent_version}
+                        {ag.api_key_prefix}... • agent v{ag.agent_version} • model {ag.model_version}
                       </div>
                     </td>
                     <td data-label="OS">{ag.os}</td>
@@ -182,7 +188,15 @@ export function AgentsPage() {
                     </td>
                     {canWrite && (
                       <td data-label="Actions">
-                        <div style={{ display: "flex", gap: "0.45rem" }}>
+                        <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => void handleBackupAgent(ag.id, ag.hostname)}
+                          >
+                            <Archive size={14} aria-hidden="true" />
+                            Backup Now
+                          </button>
                           {ag.status === "alert" && (
                             <button
                               type="button"

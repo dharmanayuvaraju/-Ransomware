@@ -12,6 +12,7 @@ from sentinel_server.models import Agent, User
 from sentinel_server.schemas import ModelMetadataOut
 from sentinel_server.security import bearer_scheme, decode_access_token, hash_secret_token
 from sentinel_server.services.model_registry import (
+    get_confusion_matrix_chart_path,
     get_feature_importance_chart_path,
     get_model_artifact_path,
     get_model_metadata,
@@ -63,3 +64,11 @@ def get_feature_importance_chart(_: None = Depends(require_user_or_agent)):
     if not path:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Feature importance chart not found")
     return FileResponse(path=path, filename="feature_importance.png", media_type="image/png")
+
+
+@router.get("/confusion-matrix")
+def get_confusion_matrix_chart(_: None = Depends(require_user_or_agent)):
+    path = get_confusion_matrix_chart_path()
+    if not path:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Confusion matrix chart not found")
+    return FileResponse(path=path, filename="confusion_matrix.png", media_type="image/png")

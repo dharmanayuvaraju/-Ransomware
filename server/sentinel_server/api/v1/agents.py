@@ -38,6 +38,7 @@ def _to_agent_out(agent: Agent, open_incidents: int) -> AgentOut:
         hostname=agent.hostname,
         os=agent.os,
         agent_version=agent.agent_version,
+        model_version=getattr(agent, "model_version", "unloaded") or "unloaded",
         watched_path=agent.watched_path,
         api_key_prefix=agent.api_key_prefix,
         status=compute_effective_agent_status(agent, open_incidents),  # type: ignore[arg-type]
@@ -110,6 +111,8 @@ async def agent_heartbeat(
         agent.os = payload.os
     if payload.agent_version:
         agent.agent_version = payload.agent_version
+    if payload.model_version:
+        agent.model_version = payload.model_version
     if payload.watched_path:
         agent.watched_path = payload.watched_path
     db.commit()
@@ -182,19 +185,32 @@ async def acknowledge_agent_command(
             actions_taken = list(resp_actions.get("actions_taken", []))
             actions_taken.append(payload.result_message)
             resp_actions["actions_taken"] = actions_taken
-            resp_actions["process_stopped"] = payload.success
-            resp_actions["stopped_pid"] = cmd.target_pid
-            resp_actions["stop_result"] = payload.result_message
+            if cmd.command_type == "stop_process":
+                resp_actions["process_stopped"] = payload.success
+                resp_actions["stopped_pid"] = cmd.target_pid
+                resp_actions["stop_result"] = payload.result_message
+            elif cmd.command_type == "backup_now" and payload.success:
+                resp_actions["backup_created"] = True
             inc.response_actions_json = json.dumps(resp_actions)
+
+    if cmd.command_type == "restore_sandbox" and payload.success:
+        agent.status = "online"
 
     db.commit()
     db.refresh(cmd)
 
+    event_name = {
+        "stop_process": "process.stopped",
+        "backup_now": "backup.completed",
+        "restore_sandbox": "sandbox.restored",
+    }.get(cmd.command_type, "command.executed")
+
     await ws_manager.broadcast_org(
         agent.organization_id,
-        "process.stopped",
+        event_name,
         {
             "command_id": cmd.id,
+            "command_type": cmd.command_type,
             "incident_id": cmd.incident_id,
             "agent_id": agent.id,
             "hostname": agent.hostname,
@@ -285,6 +301,86 @@ async def reset_agent_status(
         {"agent_id": agent.id, "hostname": agent.hostname, "status": out.status},
     )
     return out
+
+
+@router.post("/{agent_id}/backup", response_model=AgentCommandOut, status_code=status.HTTP_201_CREATED)
+async def queue_agent_backup(
+    agent_id: str,
+    ctx: OrgContext = Depends(require_role("owner", "admin")),
+    db: Session = Depends(get_db),
+):
+    agent = (
+        db.query(Agent)
+        .filter(Agent.id == agent_id, Agent.organization_id == ctx.org_id)
+        .first()
+    )
+    if not agent:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
+
+    cmd = AgentCommand(
+        organization_id=ctx.org_id,
+        agent_id=agent.id,
+        command_type="backup_now",
+        target_pid=0,
+        target_process_name="local_backup",
+        status="pending",
+        result_message=f"Backup requested by {ctx.user.email}",
+        requested_by_user_id=ctx.user.id,
+    )
+    db.add(cmd)
+    db.commit()
+    db.refresh(cmd)
+    return AgentCommandOut(
+        id=cmd.id,
+        incident_id=cmd.incident_id,
+        command_type=cmd.command_type,
+        target_pid=cmd.target_pid,
+        target_process_name=cmd.target_process_name,
+        status=cmd.status,
+        result_message=cmd.result_message,
+        created_at=cmd.created_at,
+        executed_at=cmd.executed_at,
+    )
+
+
+@router.post("/{agent_id}/restore-sandbox", response_model=AgentCommandOut, status_code=status.HTTP_201_CREATED)
+async def queue_restore_sandbox(
+    agent_id: str,
+    ctx: OrgContext = Depends(require_role("owner", "admin")),
+    db: Session = Depends(get_db),
+):
+    agent = (
+        db.query(Agent)
+        .filter(Agent.id == agent_id, Agent.organization_id == ctx.org_id)
+        .first()
+    )
+    if not agent:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
+
+    cmd = AgentCommand(
+        organization_id=ctx.org_id,
+        agent_id=agent.id,
+        command_type="restore_sandbox",
+        target_pid=0,
+        target_process_name="sandbox_restore",
+        status="pending",
+        result_message=f"Sandbox restore requested by {ctx.user.email}",
+        requested_by_user_id=ctx.user.id,
+    )
+    db.add(cmd)
+    db.commit()
+    db.refresh(cmd)
+    return AgentCommandOut(
+        id=cmd.id,
+        incident_id=cmd.incident_id,
+        command_type=cmd.command_type,
+        target_pid=cmd.target_pid,
+        target_process_name=cmd.target_process_name,
+        status=cmd.status,
+        result_message=cmd.result_message,
+        created_at=cmd.created_at,
+        executed_at=cmd.executed_at,
+    )
 
 
 @router.delete("/{agent_id}", status_code=status.HTTP_204_NO_CONTENT)

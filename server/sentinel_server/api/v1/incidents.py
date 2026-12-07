@@ -314,6 +314,48 @@ async def stop_suspicious_process(
     )
 
 
+@router.post("/{incident_id}/backup", response_model=AgentCommandOut, status_code=status.HTTP_201_CREATED)
+async def backup_incident_folder(
+    incident_id: str,
+    ctx: OrgContext = Depends(require_role("owner", "admin")),
+    db: Session = Depends(get_db),
+):
+    """Dispatch a one-click command to back up untouched files on the affected endpoint."""
+    inc = (
+        db.query(Incident)
+        .filter(Incident.id == incident_id, Incident.organization_id == ctx.org_id)
+        .first()
+    )
+    if not inc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found")
+
+    cmd = AgentCommand(
+        organization_id=ctx.org_id,
+        agent_id=inc.agent_id,
+        incident_id=inc.id,
+        command_type="backup_now",
+        target_pid=0,
+        target_process_name="local_backup",
+        status="pending",
+        result_message=f"Backup requested by {ctx.user.email}",
+        requested_by_user_id=ctx.user.id,
+    )
+    db.add(cmd)
+    db.commit()
+    db.refresh(cmd)
+    return AgentCommandOut(
+        id=cmd.id,
+        incident_id=cmd.incident_id,
+        command_type=cmd.command_type,
+        target_pid=cmd.target_pid,
+        target_process_name=cmd.target_process_name,
+        status=cmd.status,
+        result_message=cmd.result_message,
+        created_at=cmd.created_at,
+        executed_at=cmd.executed_at,
+    )
+
+
 @router.get("/{incident_id}/commands", response_model=List[AgentCommandOut])
 def list_incident_commands(
     incident_id: str,

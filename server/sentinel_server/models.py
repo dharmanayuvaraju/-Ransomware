@@ -106,6 +106,7 @@ class Agent(Base):
     hostname = Column(String(255), nullable=False, index=True)
     os = Column(String(120), nullable=False)
     agent_version = Column(String(32), nullable=False, default="1.0.0")
+    model_version = Column(String(32), nullable=False, default="unloaded")
     watched_path = Column(String(512), nullable=False, default="/sandbox")
     api_key_prefix = Column(String(24), nullable=False)
     api_key_hash = Column(String(64), nullable=False, unique=True, index=True)

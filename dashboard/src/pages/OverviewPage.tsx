@@ -31,7 +31,7 @@ ChartJS.register(
 
 export function OverviewPage({ onOpenIncidents }: { onOpenIncidents: () => void }) {
   const { token, activeOrg } = useAuth();
-  const { events } = useLiveEvents();
+  const { events, telemetrySeries } = useLiveEvents();
   const [stats, setStats] = useState<StatsOverview | null>(null);
   const [modelMeta, setModelMeta] = useState<ModelMetadata | null>(null);
   const [loading, setLoading] = useState(true);
@@ -129,6 +129,36 @@ export function OverviewPage({ onOpenIncidents }: { onOpenIncidents: () => void 
     ],
   };
 
+  const liveActivityData = {
+    labels:
+      telemetrySeries.length > 0
+        ? telemetrySeries.map((pt) => pt.time)
+        : ["Waiting for telemetry..."],
+    datasets: [
+      {
+        label: "Events / sec",
+        data: telemetrySeries.length > 0 ? telemetrySeries.map((pt) => pt.events_per_sec) : [0],
+        borderColor: "#38bdf8",
+        backgroundColor: "rgba(56, 189, 248, 0.15)",
+        tension: 0.25,
+      },
+      {
+        label: "Renames / sec",
+        data: telemetrySeries.length > 0 ? telemetrySeries.map((pt) => pt.renames_per_sec) : [0],
+        borderColor: "#ef4444",
+        backgroundColor: "rgba(239, 68, 68, 0.15)",
+        tension: 0.25,
+      },
+      {
+        label: "Avg Entropy (0–8)",
+        data: telemetrySeries.length > 0 ? telemetrySeries.map((pt) => pt.avg_entropy) : [0],
+        borderColor: "#f59e0b",
+        backgroundColor: "rgba(245, 158, 11, 0.15)",
+        tension: 0.25,
+      },
+    ],
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem" }}>
@@ -216,6 +246,34 @@ export function OverviewPage({ onOpenIncidents }: { onOpenIncidents: () => void 
           <RiskGauge score={stats.fleet_risk_score} riskLevel={stats.fleet_risk_level} />
         </div>
       </div>
+
+      <section className="card">
+        <div className="card-header">
+          <h2 className="card-title">Live Endpoint Behavioural Activity (WebSocket Stream)</h2>
+          <span className="mono" style={{ fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+            {telemetrySeries.length} live sample(s)
+          </span>
+        </div>
+        <div style={{ blockSize: "210px" }}>
+          <Line
+            data={liveActivityData}
+            options={{
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: { duration: 150 },
+              plugins: { legend: { labels: { color: "#cbd5e1" } } },
+              scales: {
+                x: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.1)" } },
+                y: {
+                  beginAtZero: true,
+                  ticks: { color: "#94a3b8" },
+                  grid: { color: "rgba(148,163,184,0.1)" },
+                },
+              },
+            }}
+          />
+        </div>
+      </section>
 
       <div className="charts-grid">
         <section className="card">

@@ -50,10 +50,10 @@
 - Risk classification: **Low** / **Medium** / **High**.
 
 ### Slide 9: ML Training Results & Metrics
-- Dataset: Scripted normal scenarios + real sandbox simulator runs (25% stratified holdout: `738` train / `246` test).
-- **Accuracy:** `100.0%` | **Precision:** `100.0%` | **Recall:** `100.0%` | **F1 Score:** `100.0%`
-- **Confusion Matrix:** `[[122, 0], [0, 124]]` (0 false positives, 0 false negatives).
-- Top features: `extension_change_rate` (38.3%), `renames_per_sec` (28.1%), `ransom_note_count` (21.6%).
+- Dataset: Overlapping normal scenarios (office, installers, backups, ZIP, video export) + real sandbox simulator runs (`918` train / `306` test).
+- **Holdout:** Accuracy `98.37%` | Precision `98.69%` | Recall `98.05%` | F1 `98.37%`
+- **5-Fold CV:** Accuracy `98.69% ± 0.87%` | F1 `98.71% ± 0.85%`
+- **Confusion Matrix:** `[[150, 2], [3, 151]]` (saved as `confusion_matrix.png` & `metrics.json`).
 
 ### Slide 10: Live Demo Workflow (Safe Sandbox)
 1. Run 2-minute benign office activity → **0 alerts (`Low` risk)**.

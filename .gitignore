@@ -16,6 +16,8 @@ build/
 .sentinel/
 sandbox/
 .sentinel_backup/
+models/*.pkl
+server/models/*.pkl
 
 # Node / Dashboard
 dashboard/node_modules/

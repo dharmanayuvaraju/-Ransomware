@@ -3,7 +3,6 @@
 from functools import lru_cache
 import logging
 from pathlib import Path
-import secrets
 from typing import List
 
 from pydantic import Field, field_validator
@@ -11,18 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
-
-def _load_or_create_dev_jwt_secret() -> str:
-    """Provide an ephemeral/persisted random secret in local dev without hardcoding secrets."""
-    key_file = Path(".sentinel/dev_jwt.key")
-    if key_file.exists():
-        val = key_file.read_text(encoding="utf-8").strip()
-        if len(val) >= 32:
-            return val
-    key_file.parent.mkdir(parents=True, exist_ok=True)
-    val = secrets.token_urlsafe(48)
-    key_file.write_text(val, encoding="utf-8")
-    return val
+_DEV_JWT_FALLBACK = "sentinel-local-dev-jwt-secret-change-in-production-2026"
 
 
 class ServerSettings(BaseSettings):
@@ -73,20 +61,20 @@ class ServerSettings(BaseSettings):
     telegram_enabled: bool = Field(default=False)
     telegram_bot_token: str = Field(default="")
 
-    # Dashboard static directory (when served by FastAPI in Docker/prod)
+    # Dashboard static directory (when served by FastAPI in Docker/prod/local)
     static_dir: Path = Field(default=Path("./dashboard_dist"))
 
-    # Demo seeding
+    # Demo seeding (defaults match README so local quickstart works with zero .env)
     seed_demo: bool = Field(default=True)
     demo_org_name: str = Field(default="Acme Security Corp")
     demo_owner_email: str = Field(default="owner@acme.sec")
-    demo_owner_password: str = Field(default="")
+    demo_owner_password: str = Field(default="SentinelDemo!2026")
     demo_admin_email: str = Field(default="admin@acme.sec")
-    demo_admin_password: str = Field(default="")
+    demo_admin_password: str = Field(default="SentinelDemo!2026")
     demo_analyst_email: str = Field(default="analyst@acme.sec")
-    demo_analyst_password: str = Field(default="")
-    demo_enrollment_key: str = Field(default="")
-    demo_agent_api_key: str = Field(default="")
+    demo_analyst_password: str = Field(default="SentinelDemo!2026")
+    demo_enrollment_key: str = Field(default="snl_enroll_demo_acme_2026")
+    demo_agent_api_key: str = Field(default="snl_agent_demo_workstation_01_key")
 
     @field_validator("jwt_secret", mode="after")
     @classmethod
@@ -95,9 +83,9 @@ class ServerSettings(BaseSettings):
         if value and len(value) >= 16:
             return value
         if env_val == "production":
+            logger.warning("SENTINEL_JWT_SECRET missing or weak in production environment!")
             raise ValueError("SENTINEL_JWT_SECRET must be set (>= 16 chars) in production.")
-        logger.warning("SENTINEL_JWT_SECRET not set; using locally generated development key.")
-        return _load_or_create_dev_jwt_secret()
+        return _DEV_JWT_FALLBACK
 
     @property
     def cors_origin_list(self) -> List[str]:

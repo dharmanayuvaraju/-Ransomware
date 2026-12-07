@@ -105,3 +105,56 @@ def test_ransom_note_standalone_rule_triggers_immediate_warning():
     assert res.rule_triggered is True
     assert any("Ransom note drop detected" in r for r in res.rule_reasons)
     assert res.risk_level in ("Medium", "High")
+
+
+def test_all_risk_levels_low_medium_high(tmp_path):
+    model_path = tmp_path / "model.pkl"
+    _train_tiny_rf(model_path)
+    detector = TwoLayerDetector(model_path=model_path)
+
+    low_res = detector.score(
+        WindowFeatures(
+            events_per_sec=0.6,
+            renames_per_sec=0.0,
+            avg_entropy=4.1,
+            new_file_rate=0.2,
+            extension_change_rate=0.0,
+            ransom_note_count=0,
+            total_events=3,
+            window_seconds=5.0,
+        )
+    )
+    assert low_res.risk_level == "Low"
+
+    # Single-layer borderline activity -> Medium risk
+    med_res = detector.score(
+        WindowFeatures(
+            events_per_sec=1.0,
+            renames_per_sec=0.2,
+            avg_entropy=4.8,
+            new_file_rate=0.2,
+            extension_change_rate=0.0,
+            ransom_note_count=1,
+            ransom_note_files=["HOW_TO_DECRYPT.txt"],
+            ransom_note_folders=["sandbox"],
+            total_events=2,
+            window_seconds=5.0,
+        )
+    )
+    assert med_res.risk_level == "Medium"
+
+    high_res = detector.score(
+        WindowFeatures(
+            events_per_sec=11.0,
+            renames_per_sec=5.0,
+            avg_entropy=7.85,
+            new_file_rate=0.6,
+            extension_change_rate=5.0,
+            ransom_note_count=1,
+            ransom_note_files=["HOW_TO_DECRYPT.txt"],
+            ransom_note_folders=["sandbox"],
+            total_events=55,
+            window_seconds=5.0,
+        )
+    )
+    assert high_res.risk_level == "High"

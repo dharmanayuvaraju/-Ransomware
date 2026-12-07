@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { OctagonAlert, ShieldCheck, SquareTerminal, X } from "lucide-react";
+import { Archive, OctagonAlert, ShieldCheck, SquareTerminal, X } from "lucide-react";
 import { api, ApiError } from "../api/client";
-import type { LiveEvent, RiskLevelType } from "../api/types";
+import type { LiveEvent, LiveTelemetryPoint, RiskLevelType } from "../api/types";
 import { useAuth } from "./AuthContext";
 
 interface ToastMessage {
@@ -21,12 +21,14 @@ interface AlertPopupState {
   layer: string;
   reasons: string[];
   stopping: boolean;
-  stopConfirmation: string | null;
+  backingUp: boolean;
+  actionConfirmation: string | null;
 }
 
 interface LiveEventsContextValue {
   connected: boolean;
   events: LiveEvent[];
+  telemetrySeries: LiveTelemetryPoint[];
   toasts: ToastMessage[];
   liveAnnouncement: string;
   assertiveAnnouncement: string;
@@ -40,6 +42,7 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
   const { token, activeOrg, canWrite } = useAuth();
   const [connected, setConnected] = useState(false);
   const [events, setEvents] = useState<LiveEvent[]>([]);
+  const [telemetrySeries, setTelemetrySeries] = useState<LiveTelemetryPoint[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [alertPopup, setAlertPopup] = useState<AlertPopupState | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
@@ -93,16 +96,29 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
         const parsed = JSON.parse(msg.data) as { type: string; data?: Record<string, unknown> };
         if (parsed.type === "pong") return;
 
+        const d = parsed.data || {};
         const evt: LiveEvent = {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           type: parsed.type,
           timestamp: new Date().toISOString(),
-          data: parsed.data || {},
+          data: d,
         };
         setEvents((prev) => [evt, ...prev].slice(0, 50));
 
-        if (parsed.type === "incident.created") {
-          const d = parsed.data || {};
+        if (parsed.type === "telemetry.sample") {
+          setTelemetrySeries((prev) =>
+            [
+              ...prev,
+              {
+                time: new Date().toLocaleTimeString(),
+                events_per_sec: Number(d.events_per_sec || 0),
+                renames_per_sec: Number(d.renames_per_sec || 0),
+                avg_entropy: Number(d.avg_entropy || 0),
+                risk_level: (String(d.risk_level || "Low") as RiskLevelType),
+              },
+            ].slice(-24)
+          );
+        } else if (parsed.type === "incident.created") {
           const host = String(d.hostname || "endpoint");
           const riskLevel = (String(d.risk_level || "High") as RiskLevelType);
           const procName = d.process_name ? String(d.process_name) : null;
@@ -119,25 +135,30 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
             layer: String(d.detection_layer || "rule"),
             reasons: Array.isArray(d.rule_reasons) ? d.rule_reasons.map(String) : [],
             stopping: false,
-            stopConfirmation: null,
+            backingUp: false,
+            actionConfirmation: null,
           });
-          notify(
-            `Ransomware Alert (${riskLevel} Risk)`,
-            `${host} • Process: ${procLabel}`,
-            true
-          );
+          notify(`Ransomware Alert (${riskLevel} Risk)`, `${host} • Process: ${procLabel}`, true);
         } else if (parsed.type === "process.stopped") {
-          const d = parsed.data || {};
           const msgText = String(d.result_message || "Process terminated");
           setAlertPopup((prev) =>
             prev && prev.incidentId === String(d.incident_id || "")
-              ? { ...prev, stopping: false, stopConfirmation: msgText }
+              ? { ...prev, stopping: false, actionConfirmation: msgText }
               : prev
           );
           notify("Process Terminated", msgText, false);
+        } else if (parsed.type === "backup.completed") {
+          const msgText = String(d.result_message || "Clean files backed up");
+          setAlertPopup((prev) =>
+            prev && prev.incidentId === String(d.incident_id || "")
+              ? { ...prev, backingUp: false, actionConfirmation: msgText }
+              : prev
+          );
+          notify("Backup Completed", msgText, false);
+        } else if (parsed.type === "sandbox.restored") {
+          notify("Sandbox Restored", String(d.result_message || "Sandbox restored cleanly"), false);
         } else if (parsed.type === "agent.enrolled") {
-          const host = String(parsed.data?.hostname || "endpoint");
-          notify("Endpoint Enrolled", `${host} joined the fleet`, false);
+          notify("Endpoint Enrolled", `${String(d.hostname || "endpoint")} joined the fleet`, false);
         }
       } catch {
         // ignore malformed frames
@@ -165,9 +186,9 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
           ? {
               ...prev,
               stopping: false,
-              stopConfirmation:
-                prev.stopConfirmation ||
-                `Stop command dispatched for PID ${prev.processPid} — awaiting agent confirmation...`,
+              actionConfirmation:
+                prev.actionConfirmation ||
+                `Stop command dispatched for PID ${prev.processPid} — awaiting confirmation...`,
             }
           : prev
       );
@@ -177,7 +198,34 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
           ? {
               ...prev,
               stopping: false,
-              stopConfirmation: err instanceof ApiError ? err.message : "Failed to issue stop command",
+              actionConfirmation: err instanceof ApiError ? err.message : "Failed to issue stop command",
+            }
+          : prev
+      );
+    }
+  };
+
+  const handlePopupBackupNow = async () => {
+    if (!alertPopup || !token || !activeOrg) return;
+    setAlertPopup((prev) => (prev ? { ...prev, backingUp: true } : prev));
+    try {
+      await api.backupIncidentFolder(token, activeOrg.id, alertPopup.incidentId);
+      setAlertPopup((prev) =>
+        prev
+          ? {
+              ...prev,
+              backingUp: false,
+              actionConfirmation: "Backup command queued on endpoint...",
+            }
+          : prev
+      );
+    } catch (err) {
+      setAlertPopup((prev) =>
+        prev
+          ? {
+              ...prev,
+              backingUp: false,
+              actionConfirmation: err instanceof ApiError ? err.message : "Backup command failed",
             }
           : prev
       );
@@ -189,6 +237,7 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
       value={{
         connected,
         events,
+        telemetrySeries,
         toasts,
         liveAnnouncement,
         assertiveAnnouncement,
@@ -204,7 +253,6 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
         {assertiveAnnouncement}
       </div>
 
-      {/* Prominent Real-Time Ransomware Alert Popup with One-Click Process Stop */}
       {alertPopup && (
         <aside
           role="alertdialog"
@@ -214,7 +262,7 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
             insetBlockStart: "1rem",
             insetInlineEnd: "1rem",
             zIndex: 1100,
-            maxInlineSize: "430px",
+            maxInlineSize: "440px",
             inlineSize: "calc(100vw - 2rem)",
             background: "#1b0b12",
             border: "2px solid #ef4444",
@@ -245,7 +293,15 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
           </div>
 
           <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-            <span className={`badge ${alertPopup.riskLevel === "High" ? "badge-critical" : alertPopup.riskLevel === "Medium" ? "badge-medium" : "badge-online"}`}>
+            <span
+              className={`badge ${
+                alertPopup.riskLevel === "High"
+                  ? "badge-critical"
+                  : alertPopup.riskLevel === "Medium"
+                  ? "badge-medium"
+                  : "badge-online"
+              }`}
+            >
               {alertPopup.riskLevel} Risk ({alertPopup.riskScore}/100)
             </span>
             <span className="badge badge-low">Layer: {alertPopup.layer}</span>
@@ -277,7 +333,7 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
             <div style={{ fontSize: "0.8rem", color: "#fecaca" }}>{alertPopup.reasons[0]}</div>
           )}
 
-          {alertPopup.stopConfirmation && (
+          {alertPopup.actionConfirmation && (
             <div
               style={{
                 display: "flex",
@@ -291,22 +347,33 @@ export function LiveEventsProvider({ children }: { children: React.ReactNode }) 
               }}
             >
               <ShieldCheck size={15} aria-hidden="true" />
-              <span>{alertPopup.stopConfirmation}</span>
+              <span>{alertPopup.actionConfirmation}</span>
             </div>
           )}
 
-          {canWrite && alertPopup.processPid && (
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+          {canWrite && (
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", flexWrap: "wrap" }}>
               <button
                 type="button"
-                className="btn btn-danger"
-                disabled={alertPopup.stopping}
-                onClick={() => void handlePopupStopProcess()}
+                className="btn"
+                disabled={alertPopup.backingUp}
+                onClick={() => void handlePopupBackupNow()}
               >
-                {alertPopup.stopping
-                  ? "Stopping Process..."
-                  : `Stop Process (PID ${alertPopup.processPid})`}
+                <Archive size={14} aria-hidden="true" />
+                {alertPopup.backingUp ? "Backing up..." : "Backup Now"}
               </button>
+              {alertPopup.processPid && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={alertPopup.stopping}
+                  onClick={() => void handlePopupStopProcess()}
+                >
+                  {alertPopup.stopping
+                    ? "Stopping..."
+                    : `Stop Process (PID ${alertPopup.processPid})`}
+                </button>
+              )}
             </div>
           )}
         </aside>

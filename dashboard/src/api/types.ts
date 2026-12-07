@@ -50,6 +50,7 @@ export interface Agent {
   hostname: string;
   os: string;
   agent_version: string;
+  model_version: string;
   watched_path: string;
   api_key_prefix: string;
   status: AgentStatusType;
@@ -174,11 +175,21 @@ export interface ModelMetadata {
   recall: number;
   f1: number;
   confusion_matrix: number[][];
+  cv_folds: number;
+  cv_metrics: Record<string, { mean: number; std: number }>;
   train_samples: number;
   test_samples: number;
   features: string[];
   feature_importances: Record<string, number>;
   trained_at: string;
+}
+
+export interface LiveTelemetryPoint {
+  time: string;
+  events_per_sec: number;
+  renames_per_sec: number;
+  avg_entropy: number;
+  risk_level: RiskLevelType;
 }
 
 export interface LiveEvent {

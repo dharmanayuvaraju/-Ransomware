@@ -71,28 +71,47 @@ class SentinelServerClient:
         return data
 
     def sync_model(self, target_path: Optional[Path] = None) -> bool:
-        """Check latest server model version and download ``model.pkl`` if available."""
+        """Check latest server model version and download ``model.pkl``, falling back locally."""
+        import shutil
+
         dest = target_path or self.settings.model_path
         try:
             meta_resp = self._client.get("/api/v1/models/latest", headers=self._headers())
-            if meta_resp.status_code != 200:
-                return False
-            meta = meta_resp.json()
-            version = meta["version"]
-
-            dl_resp = self._client.get(f"/api/v1/models/{version}/download", headers=self._headers())
-            if dl_resp.status_code != 200:
-                return False
-
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(dl_resp.content)
-            logger.info("Downloaded ML model %s (%d bytes) to %s", version, len(dl_resp.content), dest)
-            return True
+            if meta_resp.status_code == 200:
+                meta = meta_resp.json()
+                version = meta["version"]
+                dl_resp = self._client.get(f"/api/v1/models/{version}/download", headers=self._headers())
+                if dl_resp.status_code == 200:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(dl_resp.content)
+                    logger.info("Downloaded ML model %s (%d bytes) to %s", version, len(dl_resp.content), dest)
+                    return True
+            else:
+                logger.warning("Model endpoint returned HTTP %s; checking local model fallback", meta_resp.status_code)
         except httpx.HTTPError as exc:
-            logger.warning("Could not sync ML model from server: %s", exc)
-            return False
+            logger.warning("Could not sync ML model from server (%s); checking local model fallback", exc)
 
-    def send_heartbeat(self, status: str = "online") -> bool:
+        repo_root = Path(__file__).resolve().parents[2]
+        local_candidates = [
+            dest,
+            Path("models/model.pkl"),
+            Path("../models/model.pkl"),
+            Path("server/models/model.pkl"),
+            Path("../server/models/model.pkl"),
+            repo_root / "models" / "model.pkl",
+            repo_root / "server" / "models" / "model.pkl",
+        ]
+        for candidate in local_candidates:
+            if candidate.is_file():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if candidate.resolve() != dest.resolve():
+                    shutil.copy2(candidate, dest)
+                logger.info("using local model from %s", candidate.resolve())
+                return True
+
+        return False
+
+    def send_heartbeat(self, status: str = "online", model_version: str = "unloaded") -> bool:
         """Send periodic machine liveness heartbeat to the server."""
         if not self.api_key:
             return False
@@ -104,6 +123,7 @@ class SentinelServerClient:
                     "status": status,
                     "os": f"{platform.system()} {platform.release()}",
                     "agent_version": __version__,
+                    "model_version": model_version,
                     "watched_path": str(self.settings.watch_path.resolve()),
                 },
             )

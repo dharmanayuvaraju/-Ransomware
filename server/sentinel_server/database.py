@@ -26,8 +26,15 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 def init_db() -> None:
     """Create database tables if they do not yet exist."""
     import sentinel_server.models  # noqa: F401
+    from sqlalchemy import inspect, text
 
     Base.metadata.create_all(bind=engine)
+    insp = inspect(engine)
+    if "agents" in insp.get_table_names():
+        cols = {c["name"] for c in insp.get_columns("agents")}
+        if "model_version" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE agents ADD COLUMN model_version VARCHAR(32) NOT NULL DEFAULT 'unloaded'"))
 
 
 def get_db() -> Generator[Session, None, None]:

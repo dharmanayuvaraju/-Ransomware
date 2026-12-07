@@ -108,18 +108,24 @@ class AgentEnrollResponse(BaseModel):
 
 
 class AgentHeartbeatRequest(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     status: Literal["online", "alert"] = "online"
     os: Optional[str] = Field(default=None, max_length=120)
     agent_version: Optional[str] = Field(default=None, max_length=32)
+    model_version: Optional[str] = Field(default=None, max_length=32)
     watched_path: Optional[str] = Field(default=None, max_length=512)
 
 
 class AgentOut(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     id: str
     organization_id: str
     hostname: str
     os: str
     agent_version: str
+    model_version: str = "unloaded"
     watched_path: str
     api_key_prefix: str
     status: AgentStatusType
@@ -299,6 +305,8 @@ class ModelMetadataOut(BaseModel):
     recall: float
     f1: float
     confusion_matrix: List[List[int]] = Field(default_factory=lambda: [[0, 0], [0, 0]])
+    cv_folds: int = 5
+    cv_metrics: Dict[str, Dict[str, float]] = Field(default_factory=dict)
     train_samples: int = 0
     test_samples: int = 0
     features: List[str]
