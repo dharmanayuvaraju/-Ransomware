@@ -89,19 +89,19 @@ export function SimulationPage({ onOpenIncidents }: { onOpenIncidents: () => voi
       title: "2. Run Benign Activity Baseline",
       done: recentTelemetry.length > 0,
       desc: "Performs slow office-like edits inside ./sandbox so you can watch live low-entropy telemetry with zero false positives.",
-      cmd: "python -m sentinel_agent.cli simulate --mode normal --path sandbox --cycles 4",
+      cmd: "python sentinel.py simulate --mode normal --path sandbox --cycles 4",
     },
     {
       title: "3. Launch Reversible Safe Ransomware Attack",
       done: Boolean(latestIncident),
       desc: "Rewrites sandbox files with reversible XOR encoding (entropy ~7.9), renames to .locked/.encrypted, and drops HOW_TO_DECRYPT.txt. Fires High risk alert popup + one-click Stop Process within seconds.",
-      cmd: "python -m sentinel_agent.cli simulate --mode attack --path sandbox --hold-seconds 25",
+      cmd: "python sentinel.py simulate --mode attack --path sandbox --hold-seconds 25",
     },
     {
       title: "4. Restore Sandbox Byte-for-Byte",
       done: false,
       desc: "Click Restore Sandbox above or run the CLI restore command to unlock permissions, delete fake ransom notes, and recover every original byte.",
-      cmd: "python -m sentinel_agent.cli restore --path sandbox",
+      cmd: "python sentinel.py restore --path sandbox",
     },
   ];
 

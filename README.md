@@ -79,16 +79,16 @@ See [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) for the presenter script, or run:
 
 ```bash
 # 1. Normal activity baseline (0 alerts, Low risk)
-python -m sentinel_agent.cli simulate --mode normal --path sandbox --cycles 4
+python sentinel.py simulate --mode normal --path sandbox --cycles 4
 
 # 2. Safe attack simulation (.locked/.encrypted + XOR entropy + HOW_TO_DECRYPT.txt)
-python -m sentinel_agent.cli simulate --mode attack --path sandbox --hold-seconds 25
+python sentinel.py simulate --mode attack --path sandbox --hold-seconds 25
 
 # 3. Inspect endpoint offline SQLite event log
-python -m sentinel_agent.cli events --last 20
+python sentinel.py events --last 20
 
 # 4. Restore sandbox byte-for-byte
-python -m sentinel_agent.cli restore --path sandbox
+python sentinel.py restore --path sandbox
 ```
 
 ---

@@ -4,6 +4,8 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
 
 class AgentSettings(BaseSettings):
     """Runtime settings for the endpoint monitoring agent."""
@@ -24,27 +26,27 @@ class AgentSettings(BaseSettings):
         description="Agent API key issued upon enrollment.",
     )
     state_file: Path = Field(
-        default=Path(".sentinel/agent_state.json"),
+        default=_REPO_ROOT / "agent" / ".sentinel" / "agent_state.json",
         description="Local state file persisting agent_id and API key.",
     )
     watch_path: Path = Field(
-        default=Path("./sandbox"),
+        default=_REPO_ROOT / "sandbox",
         description="Protected directory monitored by the agent.",
     )
     backup_path: Path = Field(
-        default=Path("./.sentinel_backup"),
+        default=_REPO_ROOT / ".sentinel_backup",
         description="Local backup directory for untouched files during containment.",
     )
     sandbox_root: Path = Field(
-        default=Path("./sandbox"),
+        default=_REPO_ROOT / "sandbox",
         description="Hard-coded sandbox boundary for the safe ransomware simulator.",
     )
     model_path: Path = Field(
-        default=Path(".sentinel/model.pkl"),
+        default=_REPO_ROOT / "agent" / ".sentinel" / "model.pkl",
         description="Local path where the Random Forest model artifact is stored.",
     )
     events_db_path: Path = Field(
-        default=Path(__file__).resolve().parents[1] / ".sentinel" / "events.db",
+        default=_REPO_ROOT / "agent" / ".sentinel" / "events.db",
         description="Local SQLite database persisting all endpoint detections and actions.",
     )
     enable_popup: bool = Field(

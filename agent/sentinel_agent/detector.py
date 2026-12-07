@@ -178,10 +178,16 @@ class TwoLayerDetector:
         entropy_norm = min(max((features.avg_entropy - 4.0) / 4.0, 0.0), 1.0)
         rename_norm = min(features.renames_per_sec / max(self.rule_rename_threshold * 2, 1.0), 1.0)
         high_severity_rule = (
-            features.avg_entropy >= self.rule_entropy_threshold
-            and (
-                features.renames_per_sec >= self.rule_rename_threshold
-                or features.extension_change_rate >= self.rule_ext_change_threshold
+            (
+                features.avg_entropy >= self.rule_entropy_threshold
+                and (
+                    features.renames_per_sec >= self.rule_rename_threshold
+                    or features.extension_change_rate >= self.rule_ext_change_threshold
+                )
+            )
+            or (
+                features.ransom_note_count >= 2
+                or (features.ransom_note_count >= 1 and (features.extension_change_rate > 0 or features.avg_entropy >= 6.5))
             )
         )
         if high_severity_rule:
@@ -201,7 +207,6 @@ class TwoLayerDetector:
             or layer == "both"
             or ml_prob >= 0.80
             or high_severity_rule
-            or (features.ransom_note_count >= 1 and (features.renames_per_sec >= 1.5 or features.avg_entropy >= 6.8))
         ):
             severity = "critical"
             risk_level = "High"

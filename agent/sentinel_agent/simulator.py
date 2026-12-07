@@ -11,6 +11,7 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+import tempfile
 import time
 from typing import List, Optional
 
@@ -274,14 +275,42 @@ def run_attack_simulation(
     )
 
 
+def _restore_suppress_file(sandbox_dir: Path) -> Path:
+    digest = hashlib.sha256(str(sandbox_dir.resolve()).encode("utf-8")).hexdigest()[:16]
+    return Path(tempfile.gettempdir()) / f"sentinel_restore_suppress_{digest}.txt"
+
+
+def mark_restore_suppression(sandbox_dir: Path, seconds: float = 5.0) -> None:
+    """Record a short suppression window so restore file writes never trigger alerts."""
+    try:
+        until_ts = time.time() + max(0.5, float(seconds))
+        _restore_suppress_file(sandbox_dir).write_text(f"{until_ts:.6f}", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def is_restore_suppressed(watch_dir: Path) -> bool:
+    """Return True if ``watch_dir`` is currently inside a post-restore suppression window."""
+    marker = _restore_suppress_file(watch_dir)
+    if not marker.is_file():
+        return False
+    try:
+        until_ts = float(marker.read_text(encoding="utf-8").strip())
+        return time.time() < until_ts
+    except (OSError, ValueError):
+        return False
+
+
 def restore_sandbox(
     sandbox_dir: Path,
     allowed_sandbox_root: Path,
+    suppress_seconds: float = 5.0,
 ) -> SimulationSummary:
     """Unlock containment, remove simulated ransom notes, and restore all XOR files."""
     safe_dir = assert_safe_sandbox_path(sandbox_dir, allowed_sandbox_root, require_marker=True)
     start = time.perf_counter()
 
+    mark_restore_suppression(safe_dir, seconds=suppress_seconds)
     LocalResponder().unlock_folder(safe_dir)
 
     restored_count = 0
@@ -318,6 +347,7 @@ def restore_sandbox(
         os.replace(item, original_path)
         restored_count += 1
 
+    mark_restore_suppression(safe_dir, seconds=suppress_seconds)
     return SimulationSummary(
         sandbox_dir=str(safe_dir),
         files_processed=restored_count,

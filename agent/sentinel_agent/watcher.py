@@ -15,6 +15,7 @@ from sentinel_agent.entropy import compute_file_entropy
 from sentinel_agent.features import SlidingWindowExtractor
 from sentinel_agent.process_tracker import ProcessTracker
 from sentinel_agent.responder import LocalResponder, ResponseReport
+from sentinel_agent.simulator import is_restore_suppressed
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +36,11 @@ class _SentinelEventHandler(FileSystemEventHandler):
 
     def _should_ignore(self, path_str: str) -> bool:
         name = Path(path_str).name
-        return name.startswith(".sentinel")
+        if name.startswith(".sentinel"):
+            return True
+        if is_restore_suppressed(self.watch_root):
+            return True
+        return False
 
     def _attr_proc(self, path_str: str) -> tuple[Optional[str], Optional[int]]:
         info = self.tracker.identify_process(Path(path_str), self.watch_root)
@@ -123,6 +128,12 @@ class EndpointMonitor:
         self._stop_event = threading.Event()
         self._last_alert_ts: float = 0.0
         self._last_heartbeat_ts: float = 0.0
+        self._suppress_until: float = 0.0
+
+    def suppress_for(self, seconds: float = 5.0) -> None:
+        """Pause detection and clear buffered window events during restore operations."""
+        self._suppress_until = max(self._suppress_until, time.time() + max(0.5, seconds))
+        self.extractor.clear()
 
     def start(self) -> None:
         """Start watching ``settings.watch_path`` and run the evaluation loop."""
@@ -151,6 +162,10 @@ class EndpointMonitor:
         if self.on_heartbeat and (now - self._last_heartbeat_ts >= self.settings.heartbeat_seconds):
             self._last_heartbeat_ts = now
             self.on_heartbeat()
+
+        if now < self._suppress_until or is_restore_suppressed(self.settings.watch_path):
+            self.extractor.clear()
+            return None
 
         features = self.extractor.extract(now=now)
         result = self.detector.score(features)

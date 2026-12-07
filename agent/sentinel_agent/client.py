@@ -98,6 +98,7 @@ class SentinelServerClient:
             Path("../models/model.pkl"),
             Path("server/models/model.pkl"),
             Path("../server/models/model.pkl"),
+            repo_root / ".sentinel" / "models" / "model.pkl",
             repo_root / "models" / "model.pkl",
             repo_root / "server" / "models" / "model.pkl",
         ]

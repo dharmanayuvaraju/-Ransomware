@@ -77,3 +77,57 @@ def test_agent_model_fallback_logs_using_local_model(tmp_path, caplog):
         assert "using local model" in caplog.text.lower()
     finally:
         client.close()
+
+
+def test_restore_causes_no_new_event_in_events_db(tmp_path):
+    import time
+    from sentinel_agent.detector import TwoLayerDetector
+    from sentinel_agent.simulator import init_sandbox, restore_sandbox, run_attack_simulation
+    from sentinel_agent.watcher import EndpointMonitor
+
+    sandbox = tmp_path / "sandbox"
+    backup = tmp_path / "backup"
+    db_path = tmp_path / ".sentinel" / "events.db"
+    init_sandbox(sandbox, sandbox, num_files=8)
+
+    # First encrypt files while monitor is stopped
+    run_attack_simulation(sandbox, sandbox, delay_ms=0, extension_mode="mixed")
+
+    store = EventStore(db_path)
+    assert len(store.get_recent_events(limit=20)) == 0
+
+    settings = AgentSettings(
+        watch_path=sandbox,
+        backup_path=backup,
+        sandbox_root=sandbox,
+        events_db_path=db_path,
+        enable_popup=False,
+        response_enabled=False,
+        telemetry_interval_seconds=0.25,
+    )
+    detector = TwoLayerDetector(model_path=None)
+    monitor = EndpointMonitor(
+        settings=settings,
+        detector=detector,
+        on_detection=lambda res, rep: store.log_event(
+            risk_level=res.risk_level,
+            score=res.risk_score,
+            layer=res.detection_layer,
+            process_name="test",
+            pid=None,
+            reasons=res.rule_reasons,
+            features={},
+            action_taken="detection",
+        ),
+    )
+    monitor.start()
+    try:
+        # Execute restore while watchdog is actively watching
+        restore_sandbox(sandbox, sandbox, suppress_seconds=5.0)
+        for _ in range(5):
+            monitor.step()
+            time.sleep(0.1)
+    finally:
+        monitor.stop()
+
+    assert len(store.get_recent_events(limit=20)) == 0

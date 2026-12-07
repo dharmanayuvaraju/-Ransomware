@@ -16,6 +16,7 @@ def _resolve_model_dir() -> Path:
         settings.model_dir,
         Path("./models"),
         Path("../models"),
+        repo_root / ".sentinel" / "models",
         repo_root / "models",
         repo_root / "server" / "models",
     ]

@@ -177,23 +177,15 @@ def run_agent_loop(
                 )
                 client.ack_command(cmd["id"], ok, msg)
             elif ctype == "restore_sandbox":
+                monitor.suppress_for(5.0)
                 try:
-                    summary = restore_sandbox(settings.watch_path, settings.sandbox_root)
+                    summary = restore_sandbox(settings.watch_path, settings.sandbox_root, suppress_seconds=5.0)
+                    monitor.suppress_for(5.0)
                     msg = f"Restored {summary.files_processed} file(s) and removed {summary.ransom_notes_dropped} ransom note(s)"
                     ok = True
                 except Exception as exc:
                     msg = f"Sandbox restore failed: {exc}"
                     ok = False
-                event_store.log_event(
-                    risk_level="Low",
-                    score=0,
-                    layer="response",
-                    process_name="sandbox_restore",
-                    pid=None,
-                    reasons=["Remote operator Restore Sandbox"],
-                    features={},
-                    action_taken=msg,
-                )
                 client.ack_command(cmd["id"], ok, msg)
 
     monitor = EndpointMonitor(
@@ -274,17 +266,7 @@ def cmd_simulate(args: argparse.Namespace, settings: AgentSettings) -> int:
 def cmd_restore(args: argparse.Namespace, settings: AgentSettings) -> int:
     target = Path(args.path) if args.path else settings.sandbox_root
     try:
-        summary = restore_sandbox(target, settings.sandbox_root)
-        EventStore(settings.events_db_path).log_event(
-            risk_level="Low",
-            score=0,
-            layer="response",
-            process_name="cli_restore",
-            pid=None,
-            reasons=["Manual CLI restore"],
-            features={},
-            action_taken=f"Restored {summary.files_processed} file(s)",
-        )
+        summary = restore_sandbox(target, settings.sandbox_root, suppress_seconds=5.0)
         print(f"Sandbox restored cleanly: {summary}")
         return 0
     except SandboxSafetyError as exc:

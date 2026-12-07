@@ -1,10 +1,12 @@
 """One-command local launcher for Sentinel — Ransomware Early-Warning Platform.
 
-Prepares ML model artifacts, builds the SOC dashboard if missing, seeds the SQLite
-database, starts the FastAPI Cloud Server, enrolls and starts the Endpoint Agent
-against ./sandbox in a background thread, and prints the live dashboard URL.
+Prepares ML model artifacts (into an untracked .sentinel/models directory if
+models/model.pkl is absent so git working tree remains clean), builds the SOC
+dashboard if missing, seeds SQLite, starts FastAPI, enrolls and starts the
+Endpoint Agent against ./sandbox, and prints the live dashboard URL.
 """
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -26,15 +28,19 @@ for p in (str(SERVER_DIR), str(AGENT_DIR)):
         sys.path.insert(0, p)
 
 
-def ensure_model_artifacts(model_dir: Path) -> None:
-    model_pkl = model_dir / "model.pkl"
-    metrics_json = model_dir / "metrics.json"
-    if model_pkl.is_file() and metrics_json.is_file():
-        return
-    print("[sentinel] Training Random Forest model (models/model.pkl missing)...")
-    from train_model import train_and_export
+def ensure_model_artifacts() -> Path:
+    """Return active model directory without modifying tracked files in git."""
+    committed_dir = REPO_ROOT / "models"
+    if (committed_dir / "model.pkl").is_file() and (committed_dir / "metrics.json").is_file():
+        return committed_dir
 
-    train_and_export(model_dir)
+    runtime_dir = REPO_ROOT / ".sentinel" / "models"
+    if not (runtime_dir / "model.pkl").is_file() or not (runtime_dir / "metrics.json").is_file():
+        print("[sentinel] Training Random Forest model into untracked .sentinel/models ...")
+        from train_model import train_and_export
+
+        train_and_export(runtime_dir)
+    return runtime_dir
 
 
 def ensure_dashboard_build() -> None:
@@ -65,13 +71,12 @@ def wait_for_server(base_url: str, timeout_s: float = 20.0) -> bool:
 
 
 def main() -> int:
-    model_dir = REPO_ROOT / "models"
+    model_dir = ensure_model_artifacts()
     db_path = REPO_ROOT / "sentinel.db"
     sandbox_dir = REPO_ROOT / "sandbox"
     backup_dir = REPO_ROOT / ".sentinel_backup"
     agent_state_dir = AGENT_DIR / ".sentinel"
 
-    ensure_model_artifacts(model_dir)
     ensure_dashboard_build()
 
     os.environ.setdefault("SENTINEL_DATABASE_URL", f"sqlite:///{db_path.as_posix()}")
@@ -107,7 +112,6 @@ def main() -> int:
 
     init_sandbox(sandbox_dir, sandbox_dir, num_files=24)
 
-    # Clear stale agent_state if database was freshly created
     state_file = agent_state_dir / "agent_state.json"
     agent_settings = AgentSettings(
         server_url=base_url,
@@ -119,9 +123,7 @@ def main() -> int:
         events_db_path=agent_state_dir / "events.db",
     )
 
-    # Verify stored API key is still valid against current DB; otherwise re-enroll
     if state_file.exists():
-        import json
         try:
             saved = json.loads(state_file.read_text(encoding="utf-8"))
             with httpx.Client(trust_env=False, timeout=2.0) as hc:
@@ -161,10 +163,11 @@ def main() -> int:
     print(f"  Watched Sandbox   : {sandbox_dir}")
     print(f"  Local Event DB    : {agent_state_dir / 'events.db'}")
     print("-" * 72)
-    print("  Try the live 60-second demo in another terminal:")
-    print("    1) Normal activity : python -m sentinel_agent.cli simulate --mode normal --path sandbox --cycles 4")
-    print("    2) Safe attack     : python -m sentinel_agent.cli simulate --mode attack --path sandbox --hold-seconds 25")
-    print("    3) Restore sandbox : python -m sentinel_agent.cli restore --path sandbox")
+    print("  Try the live 60-second demo from the repo root in another terminal:")
+    print("    1) Normal activity : python sentinel.py simulate --mode normal --path sandbox --cycles 4")
+    print("    2) Safe attack     : python sentinel.py simulate --mode attack --path sandbox --hold-seconds 25")
+    print("    3) View local log  : python sentinel.py events --last 20")
+    print("    4) Restore sandbox : python sentinel.py restore --path sandbox")
     print("  Press Ctrl+C to stop.")
     print("=" * 72 + "\n", flush=True)
 
