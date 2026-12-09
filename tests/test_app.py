@@ -129,7 +129,7 @@ def test_snapshot_restore_byte_for_byte_after_attack(tmp_path):
     assert summary.files_processed >= 24
 
     counts_during = service.get_sandbox_counts()
-    assert counts_during["affected_file_count"] >= 24
+    assert counts_during["affected_file_count"] == 24
     # Protected count excludes ransom notes & honeypots so it stays fixed at 24
     assert counts_during["protected_file_count"] == 24
     assert counts_during["clean_file_count"] == 0
@@ -349,19 +349,24 @@ def test_containment_snapshot_count_nonzero_and_attack_vs_decoy_headlines(tmp_pa
 
     status = client.get("/api/status").get_json()
     headline = status["latest_detection"]["headline"]
+    assert status["affected_file_count"] == 24
+    assert "24 files affected" in headline
     assert headline.startswith("Mass encryption in progress.")
     assert "of them decoys" in headline
     assert "Process python, PID 1949." in headline
 
     events_attack = client.get("/api/events").get_json()
-    assert events_attack[0]["reasons"][0].startswith("Mass encryption in progress.")
+    assert "24 files affected" in events_attack[0]["reasons"][0]
     assert "24 files verified in snapshot" in events_attack[0]["action_taken"]
 
     incidents = client.get("/api/incidents").get_json()["incidents"]
     assert incidents[0]["files_backed_up"] == 24
+    assert len(incidents[0]["affected_files"]) == 24
 
     ans_attack = client.post("/api/assistant", json={"question": "What happened?"}).get_json()
-    assert ans_attack["answer"].startswith("Mass encryption in progress.")
+    assert "24 files affected" in ans_attack["answer"]
+    ans_files = client.post("/api/assistant", json={"question": "Which files were hit?"}).get_json()
+    assert "24 original user file(s) affected" in ans_files["answer"]
 
     pdf_res = client.get(f"/api/incidents/{incidents[0]['id']}/report.pdf")
     assert pdf_res.status_code == 200

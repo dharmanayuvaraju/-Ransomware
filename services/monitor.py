@@ -352,7 +352,8 @@ class SentinelService:
                 clean_count += 1
 
         protected = clean_count + encrypted_count
-        affected = encrypted_count + ransom_note_count
+        # Canonical affected count: original user files modified/encrypted (excludes ransom notes and .vault decoys)
+        affected = encrypted_count
         return {
             "protected_file_count": protected,
             "clean_file_count": clean_count,
@@ -457,11 +458,7 @@ class SentinelService:
                 ]
 
             counts_now = self.get_sandbox_counts()
-            non_vault_paths = [
-                p for p in (feats.affected_files if feats else [])
-                if HONEYPOT_FOLDER_NAME not in Path(p).parts
-            ]
-            effective_affected = max(counts_now["affected_file_count"], len(non_vault_paths))
+            effective_affected = counts_now["affected_file_count"]
             has_mass_activity = bool(
                 effective_affected > 0
                 or result.ml_triggered
@@ -528,7 +525,25 @@ class SentinelService:
                 first_anom_iso = datetime.fromtimestamp(feats.attack_started_at, tz=timezone.utc).isoformat()
             mtta = round(max(0.1, time.time() - feats.attack_started_at), 2) if (feats and feats.attack_started_at) else 0.0
 
-            affected_list = list(feats.affected_files[:40]) if feats else [str(self.honeypots.vault_dir / f) for f in all_hp]
+            affected_list: List[str] = []
+            if self.config.sandbox_dir.is_dir():
+                for item in sorted(self.config.sandbox_dir.rglob("*")):
+                    if not item.is_file():
+                        continue
+                    try:
+                        rel_parts = item.relative_to(self.config.sandbox_dir).parts
+                    except ValueError:
+                        continue
+                    if HONEYPOT_FOLDER_NAME in rel_parts or self.honeypots.match_honeypot(item.name):
+                        continue
+                    if item.suffix.lower() in LOCKED_EXTENSIONS:
+                        affected_list.append(str(item))
+            if not affected_list and feats:
+                affected_list = [
+                    p
+                    for p in feats.affected_files
+                    if HONEYPOT_FOLDER_NAME not in Path(p).parts and not is_ransom_note_filename(Path(p).name)
+                ]
 
             # Record telemetry spike with annotation
             annotation = "locked" if folder_locked else "detected"

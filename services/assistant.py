@@ -131,16 +131,27 @@ def _layer1_explain(
             f"and {notes} ransom note drop(s)."
         )
     elif intent == "which_files":
+        affected_cnt = int(status.get("affected_file_count", 0))
         sample_names = [Path(p).name for p in affected[:6]]
-        if sample_names:
-            more = f" and {len(affected) - 6} more" if len(affected) > 6 else ""
+        touched_decoys = honeypots.get("triggered_files") or (active_inc or {}).get("honeypot_files") or []
+        decoy_suffix = (
+            f" ({len(touched_decoys)} decoy file(s) in .vault were also touched)"
+            if touched_decoys
+            else ""
+        )
+        if sample_names and affected_cnt > 0:
+            more = f" and {max(0, affected_cnt - 6)} more" if affected_cnt > 6 else ""
             answer = (
-                f"{len(affected)} file events were recorded from {proc_desc}, including "
-                f"{', '.join(sample_names)}{more}. "
-                f"Sandbox currently shows {status.get('affected_file_count', 0)} encrypted or ransom-note files."
+                f"{affected_cnt} original user file(s) affected by {proc_desc}, including "
+                f"{', '.join(sample_names)}{more}{decoy_suffix}."
+            )
+        elif touched_decoys and affected_cnt == 0:
+            answer = (
+                f"0 original user files were encrypted; "
+                f"{len(touched_decoys)} decoy file(s) touched ({', '.join(touched_decoys)})."
             )
         else:
-            answer = f"No individual file paths were flagged in {proc_desc}; {status.get('affected_file_count', 0)} affected files remain on disk."
+            answer = f"{affected_cnt} original user file(s) affected by {proc_desc}{decoy_suffix}."
     elif intent == "containment":
         snap_count = status.get("snapshot_file_count", 0)
         verified_count = int(backed_up or snap_count or 0)
