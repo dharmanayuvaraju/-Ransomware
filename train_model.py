@@ -30,7 +30,7 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parent
 AGENT_DIR = REPO_ROOT / "agent"
 if str(AGENT_DIR) not in sys.path:
     sys.path.insert(0, str(AGENT_DIR))
@@ -111,7 +111,7 @@ def generate_dataset(samples_per_class: int = 600, seed: int = 42) -> Tuple[np.n
         avg_ent = float(rng.normal(4.3, 0.75))
         new_rate = float(rng.uniform(0.0, 0.8))
         ext_rate = float(rng.choice([0.0, 0.0, 0.0, 0.2]))
-        notes = float(rng.choice([0, 0, 0, 0, 0, 1]))  # occasional benign README.md save
+        notes = float(rng.choice([0, 0, 0, 0, 0, 1]))
         X_rows.append([events_s, renames_s, avg_ent, new_rate, ext_rate, notes])
         y_rows.append(0)
 
@@ -123,7 +123,7 @@ def generate_dataset(samples_per_class: int = 600, seed: int = 42) -> Tuple[np.n
         avg_ent = float(rng.uniform(4.5, 6.9))
         new_rate = float(rng.uniform(2.5, 12.0))
         ext_rate = float(rng.uniform(0.0, 1.4))
-        notes = float(rng.choice([0, 0, 0, 1]))  # package README.md
+        notes = float(rng.choice([0, 0, 0, 1]))
         X_rows.append([events_s, renames_s, avg_ent, new_rate, ext_rate, notes])
         y_rows.append(0)
 
@@ -188,7 +188,6 @@ def generate_dataset(samples_per_class: int = 600, seed: int = 42) -> Tuple[np.n
         y_rows.append(1)
 
     X = np.clip(np.array(X_rows, dtype=float), 0.0, None)
-    # Add small Gaussian telemetry jitter to reflect realistic disk/sampling variance
     noise = rng.normal(0.0, [0.25, 0.12, 0.08, 0.10, 0.10, 0.0], size=X.shape)
     X = np.clip(X + noise, 0.0, None)
     X[:, 2] = np.clip(X[:, 2], 0.0, 8.0)
@@ -202,28 +201,28 @@ def save_feature_importance_chart(importances: np.ndarray, output_path: Path) ->
     names = [FEATURE_NAMES[i] for i in order]
     vals = importances[order]
 
-    fig, ax = plt.subplots(figsize=(8, 4.6), facecolor="#0b1120")
-    ax.set_facecolor("#111827")
-    bars = ax.barh(names, vals, color="#38bdf8", edgecolor="#0284c7", height=0.55)
+    fig, ax = plt.subplots(figsize=(7.6, 4.2), facecolor="#11161C")
+    ax.set_facecolor("#0B0E12")
+    bars = ax.barh(names, vals, color="#2DD4BF", edgecolor="#14B8A6", height=0.55)
 
-    ax.set_title("Sentinel Random Forest — Behavioural Feature Importance", color="#f8fafc", fontsize=12, pad=12)
-    ax.set_xlabel("Relative Importance (Gini)", color="#94a3b8", fontsize=10)
-    ax.tick_params(colors="#cbd5e1", labelsize=10)
+    ax.set_title("Random Forest Feature Importance", color="#E6EDF3", fontsize=11, fontweight="bold", pad=10)
+    ax.set_xlabel("Relative Importance (Gini)", color="#8B949E", fontsize=9)
+    ax.tick_params(colors="#C9D1D9", labelsize=9)
     for spine in ax.spines.values():
-        spine.set_color("#1e293b")
-    ax.grid(axis="x", linestyle="--", alpha=0.25, color="#64748b")
+        spine.set_color("#21262D")
+    ax.grid(axis="x", linestyle="--", alpha=0.22, color="#484F58")
 
     for bar, val in zip(bars, vals):
         ax.text(
             val + 0.008,
             bar.get_y() + bar.get_height() / 2,
-            f"{val:.3f}",
+            f"{val * 100:.1f}%",
             va="center",
-            color="#e2e8f0",
+            color="#E6EDF3",
             fontsize=9,
         )
 
-    ax.set_xlim(0, max(vals) * 1.18)
+    ax.set_xlim(0, max(vals) * 1.2)
     fig.tight_layout()
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output_path, dpi=150)
@@ -232,11 +231,11 @@ def save_feature_importance_chart(importances: np.ndarray, output_path: Path) ->
 
 def save_confusion_matrix_chart(cm: np.ndarray, output_path: Path) -> None:
     """Render and save a dark-mode confusion matrix heatmap PNG."""
-    fig, ax = plt.subplots(figsize=(5.5, 4.5), facecolor="#0b1120")
-    ax.set_facecolor("#111827")
+    fig, ax = plt.subplots(figsize=(5.2, 4.2), facecolor="#11161C")
+    ax.set_facecolor("#0B0E12")
     im = ax.imshow(cm, interpolation="nearest", cmap="Blues")
     cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-    cbar.ax.tick_params(colors="#cbd5e1")
+    cbar.ax.tick_params(colors="#C9D1D9")
 
     labels = ["Benign (0)", "Ransomware (1)"]
     ax.set(
@@ -247,10 +246,10 @@ def save_confusion_matrix_chart(cm: np.ndarray, output_path: Path) -> None:
         ylabel="Actual Class",
         xlabel="Predicted Class",
     )
-    ax.set_title("Confusion Matrix (25% Stratified Holdout)", color="#f8fafc", fontsize=11, pad=10)
-    ax.xaxis.label.set_color("#94a3b8")
-    ax.yaxis.label.set_color("#94a3b8")
-    ax.tick_params(colors="#cbd5e1", labelsize=9)
+    ax.set_title("Confusion Matrix (25% Holdout)", color="#E6EDF3", fontsize=11, fontweight="bold", pad=10)
+    ax.xaxis.label.set_color("#8B949E")
+    ax.yaxis.label.set_color("#8B949E")
+    ax.tick_params(colors="#C9D1D9", labelsize=9)
 
     thresh = cm.max() / 2.0
     for i in range(2):
@@ -263,11 +262,11 @@ def save_confusion_matrix_chart(cm: np.ndarray, output_path: Path) -> None:
                 va="center",
                 fontsize=14,
                 fontweight="bold",
-                color="#04101a" if cm[i, j] > thresh else "#f8fafc",
+                color="#FFFFFF" if cm[i, j] > thresh else "#0F172A",
             )
 
     for spine in ax.spines.values():
-        spine.set_color("#1e293b")
+        spine.set_color("#21262D")
 
     fig.tight_layout()
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -291,7 +290,6 @@ def train_and_export(output_dir: Path, version: str = "v1.0.0", samples_per_clas
         n_jobs=-1,
     )
 
-    # 5-fold Stratified Cross-Validation
     cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
     cv_res = cross_validate(
         clf,
@@ -309,7 +307,6 @@ def train_and_export(output_dir: Path, version: str = "v1.0.0", samples_per_clas
         for metric in ("accuracy", "precision", "recall", "f1")
     }
 
-    # Fit on training split & evaluate on 25% stratified holdout
     clf.fit(X_train, y_train)
     y_pred = clf.predict(X_test)
     acc = float(accuracy_score(y_test, y_pred))

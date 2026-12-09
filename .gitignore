@@ -17,13 +17,6 @@ build/
 sandbox/
 .sentinel_backup/
 models/*.pkl
-server/models/*.pkl
-
-# Node / Dashboard
-dashboard/node_modules/
-dashboard/dist/
-dashboard/.vite/
-*.tsbuildinfo
 
 # Logs
 *.log

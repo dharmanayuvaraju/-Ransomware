@@ -1,71 +1,80 @@
-"""Typed configuration for the Sentinel Endpoint Agent."""
+"""Typed configuration for the Sentinel Endpoint Monitor (stdlib only)."""
 
+from dataclasses import dataclass, field
+import os
 from pathlib import Path
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-class AgentSettings(BaseSettings):
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+def _env_path(name: str, default: Path) -> Path:
+    raw = os.getenv(name)
+    return Path(raw) if raw else default
+
+
+@dataclass
+class AgentSettings:
     """Runtime settings for the endpoint monitoring agent."""
 
-    model_config = SettingsConfigDict(
-        env_prefix="SENTINEL_",
-        env_file=".env",
-        extra="ignore",
-        protected_namespaces=(),
+    server_url: str = field(default_factory=lambda: os.getenv("SENTINEL_SERVER_URL", "http://localhost:5000"))
+    agent_api_key: str = field(default_factory=lambda: os.getenv("SENTINEL_AGENT_API_KEY", ""))
+    state_file: Path = field(
+        default_factory=lambda: _env_path(
+            "SENTINEL_STATE_FILE", _REPO_ROOT / "agent" / ".sentinel" / "agent_state.json"
+        )
     )
-
-    server_url: str = Field(
-        default="http://localhost:8000",
-        description="Base URL of the Sentinel Cloud Server.",
+    watch_path: Path = field(
+        default_factory=lambda: _env_path("SENTINEL_WATCH_PATH", _REPO_ROOT / "sandbox")
     )
-    agent_api_key: str = Field(
-        default="",
-        description="Agent API key issued upon enrollment.",
+    backup_path: Path = field(
+        default_factory=lambda: _env_path("SENTINEL_BACKUP_PATH", _REPO_ROOT / ".sentinel_backup")
     )
-    state_file: Path = Field(
-        default=_REPO_ROOT / "agent" / ".sentinel" / "agent_state.json",
-        description="Local state file persisting agent_id and API key.",
+    sandbox_root: Path = field(
+        default_factory=lambda: _env_path("SENTINEL_SANDBOX_ROOT", _REPO_ROOT / "sandbox")
     )
-    watch_path: Path = Field(
-        default=_REPO_ROOT / "sandbox",
-        description="Protected directory monitored by the agent.",
+    model_path: Path = field(
+        default_factory=lambda: _env_path(
+            "SENTINEL_MODEL_PATH", _REPO_ROOT / "agent" / ".sentinel" / "model.pkl"
+        )
     )
-    backup_path: Path = Field(
-        default=_REPO_ROOT / ".sentinel_backup",
-        description="Local backup directory for untouched files during containment.",
+    events_db_path: Path = field(
+        default_factory=lambda: _env_path(
+            "SENTINEL_EVENTS_DB_PATH", _REPO_ROOT / "agent" / ".sentinel" / "events.db"
+        )
     )
-    sandbox_root: Path = Field(
-        default=_REPO_ROOT / "sandbox",
-        description="Hard-coded sandbox boundary for the safe ransomware simulator.",
+    enable_popup: bool = field(default_factory=lambda: _env_bool("SENTINEL_ENABLE_POPUP", True))
+    window_seconds: float = field(default_factory=lambda: _env_float("SENTINEL_WINDOW_SECONDS", 5.0))
+    heartbeat_seconds: float = field(default_factory=lambda: _env_float("SENTINEL_HEARTBEAT_SECONDS", 10.0))
+    telemetry_interval_seconds: float = field(
+        default_factory=lambda: _env_float("SENTINEL_TELEMETRY_INTERVAL_SECONDS", 1.0)
     )
-    model_path: Path = Field(
-        default=_REPO_ROOT / "agent" / ".sentinel" / "model.pkl",
-        description="Local path where the Random Forest model artifact is stored.",
-    )
-    events_db_path: Path = Field(
-        default=_REPO_ROOT / "agent" / ".sentinel" / "events.db",
-        description="Local SQLite database persisting all endpoint detections and actions.",
-    )
-    enable_popup: bool = Field(
-        default=True,
-        description="Show local Tkinter popup on High risk alerts when a display is available.",
-    )
-    window_seconds: float = Field(default=5.0, ge=1.0, le=60.0)
-    heartbeat_seconds: float = Field(default=10.0, ge=2.0, le=300.0)
-    telemetry_interval_seconds: float = Field(default=1.0, ge=0.25, le=10.0)
-    alert_cooldown_seconds: float = Field(default=8.0, ge=1.0, le=120.0)
+    alert_cooldown_seconds: float = field(default_factory=lambda: _env_float("SENTINEL_ALERT_COOLDOWN_SECONDS", 8.0))
 
     # Layer 1 deterministic detection thresholds
-    rule_rename_threshold: float = Field(default=2.5, ge=0.2)
-    rule_entropy_threshold: float = Field(default=6.8, ge=4.0, le=8.0)
-    rule_ext_change_threshold: float = Field(default=2.0, ge=0.2)
-    rule_events_threshold: float = Field(default=8.0, ge=1.0)
+    rule_rename_threshold: float = field(default_factory=lambda: _env_float("SENTINEL_RULE_RENAME_THRESHOLD", 2.5))
+    rule_entropy_threshold: float = field(default_factory=lambda: _env_float("SENTINEL_RULE_ENTROPY_THRESHOLD", 6.8))
+    rule_ext_change_threshold: float = field(default_factory=lambda: _env_float("SENTINEL_RULE_EXT_CHANGE_THRESHOLD", 2.0))
+    rule_events_threshold: float = field(default_factory=lambda: _env_float("SENTINEL_RULE_EVENTS_THRESHOLD", 8.0))
 
     # Layer 2 ML probability threshold
-    ml_threshold: float = Field(default=0.65, ge=0.1, le=0.99)
+    ml_threshold: float = field(default_factory=lambda: _env_float("SENTINEL_ML_THRESHOLD", 0.65))
 
     # Local automated response toggle
-    response_enabled: bool = Field(default=True)
+    response_enabled: bool = field(default_factory=lambda: _env_bool("SENTINEL_RESPONSE_ENABLED", True))

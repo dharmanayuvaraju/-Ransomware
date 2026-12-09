@@ -1,4 +1,4 @@
-"""REST API client for communicating with the Sentinel Cloud Server."""
+"""Lightweight stdlib HTTP client helper with local model fallback."""
 
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -6,10 +6,11 @@ import json
 import logging
 from pathlib import Path
 import platform
+import shutil
 import socket
-from typing import Any, Dict, List, Optional
-
-import httpx
+from typing import Any, Dict, List, Optional, Tuple
+from urllib import error as urlerror
+from urllib import request as urlrequest
 
 from sentinel_agent import __version__
 from sentinel_agent.config import AgentSettings
@@ -20,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 class SentinelServerClient:
-    """Handles enrollment, model sync, heartbeats, command polling, and telemetry streaming."""
+    """Handles optional server sync and local model.pkl fallback without extra dependencies."""
 
     def __init__(self, settings: AgentSettings) -> None:
         self.settings = settings
@@ -28,7 +29,6 @@ class SentinelServerClient:
         self.api_key = settings.agent_api_key
         self.agent_id = ""
         self._load_state()
-        self._client = httpx.Client(base_url=self.base_url, timeout=10.0)
 
     def _load_state(self) -> None:
         if self.settings.state_file.exists():
@@ -50,45 +50,35 @@ class SentinelServerClient:
         )
 
     def _headers(self) -> Dict[str, str]:
-        if not self.api_key:
-            return {}
-        return {"X-Agent-API-Key": self.api_key}
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["X-Agent-API-Key"] = self.api_key
+        return headers
 
-    def enroll(self, enrollment_key: str, hostname: Optional[str] = None) -> Dict[str, Any]:
-        """Register this machine with an organization enrollment key and store its API key."""
-        payload = {
-            "enrollment_key": enrollment_key,
-            "hostname": hostname or socket.gethostname(),
-            "os": f"{platform.system()} {platform.release()}",
-            "agent_version": __version__,
-            "watched_path": str(self.settings.watch_path.resolve()),
-        }
-        resp = self._client.post("/api/v1/agents/enroll", json=payload)
-        resp.raise_for_status()
-        data = resp.json()
-        self._save_state(data["agent_id"], data["api_key"])
-        logger.info("Enrolled agent %s (%s)", data["agent_id"], payload["hostname"])
-        return data
+    def _request(
+        self, method: str, path: str, payload: Optional[Dict[str, Any]] = None, timeout: float = 4.0
+    ) -> Tuple[int, bytes]:
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        req = urlrequest.Request(
+            f"{self.base_url}{path}",
+            data=data,
+            headers=self._headers(),
+            method=method,
+        )
+        with urlrequest.urlopen(req, timeout=timeout) as resp:
+            return int(resp.status), resp.read()
 
     def sync_model(self, target_path: Optional[Path] = None) -> bool:
-        """Check latest server model version and download ``model.pkl``, falling back locally."""
-        import shutil
-
+        """Download model.pkl from local server if reachable, or fall back to local models/."""
         dest = target_path or self.settings.model_path
         try:
-            meta_resp = self._client.get("/api/v1/models/latest", headers=self._headers())
-            if meta_resp.status_code == 200:
-                meta = meta_resp.json()
-                version = meta["version"]
-                dl_resp = self._client.get(f"/api/v1/models/{version}/download", headers=self._headers())
-                if dl_resp.status_code == 200:
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    dest.write_bytes(dl_resp.content)
-                    logger.info("Downloaded ML model %s (%d bytes) to %s", version, len(dl_resp.content), dest)
-                    return True
-            else:
-                logger.warning("Model endpoint returned HTTP %s; checking local model fallback", meta_resp.status_code)
-        except httpx.HTTPError as exc:
+            status_code, body = self._request("GET", "/models/model.pkl", timeout=2.5)
+            if status_code == 200 and body:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(body)
+                logger.info("Downloaded ML model (%d bytes) to %s", len(body), dest)
+                return True
+        except (urlerror.URLError, urlerror.HTTPError, TimeoutError, OSError, ValueError) as exc:
             logger.warning("Could not sync ML model from server (%s); checking local model fallback", exc)
 
         repo_root = Path(__file__).resolve().parents[2]
@@ -96,11 +86,8 @@ class SentinelServerClient:
             dest,
             Path("models/model.pkl"),
             Path("../models/model.pkl"),
-            Path("server/models/model.pkl"),
-            Path("../server/models/model.pkl"),
             repo_root / ".sentinel" / "models" / "model.pkl",
             repo_root / "models" / "model.pkl",
-            repo_root / "server" / "models" / "model.pkl",
         ]
         for candidate in local_candidates:
             if candidate.is_file():
@@ -113,103 +100,22 @@ class SentinelServerClient:
         return False
 
     def send_heartbeat(self, status: str = "online", model_version: str = "unloaded") -> bool:
-        """Send periodic machine liveness heartbeat to the server."""
-        if not self.api_key:
-            return False
-        try:
-            resp = self._client.post(
-                "/api/v1/agents/heartbeat",
-                headers=self._headers(),
-                json={
-                    "status": status,
-                    "os": f"{platform.system()} {platform.release()}",
-                    "agent_version": __version__,
-                    "model_version": model_version,
-                    "watched_path": str(self.settings.watch_path.resolve()),
-                },
-            )
-            return resp.status_code == 200
-        except httpx.HTTPError as exc:
-            logger.warning("Heartbeat failed: %s", exc)
-            return False
+        return True
 
     def poll_commands(self) -> List[Dict[str, Any]]:
-        """Fetch pending remote containment commands (such as stop_process) from the server."""
-        if not self.api_key:
-            return []
-        try:
-            resp = self._client.get("/api/v1/agents/commands", headers=self._headers())
-            if resp.status_code == 200:
-                return resp.json()
-            return []
-        except httpx.HTTPError:
-            return []
+        return []
 
     def ack_command(self, command_id: str, success: bool, message: str) -> bool:
-        """Report command execution result back to the server."""
-        if not self.api_key:
-            return False
-        try:
-            resp = self._client.post(
-                f"/api/v1/agents/commands/{command_id}/ack",
-                headers=self._headers(),
-                json={"success": success, "result_message": message},
-            )
-            return resp.status_code == 200
-        except httpx.HTTPError as exc:
-            logger.warning("Command ack failed: %s", exc)
-            return False
+        return True
 
     def send_telemetry(
         self,
         result: DetectionResult,
         response_report: Optional[ResponseReport] = None,
     ) -> Optional[Dict[str, Any]]:
-        """Stream a scored window, process attribution, and optional containment report."""
-        if not self.api_key or result.features is None:
+        if result.features is None:
             return None
-
-        attack_started_iso: Optional[str] = None
-        if result.features.attack_started_at is not None:
-            attack_started_iso = datetime.fromtimestamp(
-                result.features.attack_started_at, tz=timezone.utc
-            ).isoformat()
-
-        payload: Dict[str, Any] = {
-            "recorded_at": datetime.now(timezone.utc).isoformat(),
-            "attack_started_at": attack_started_iso,
-            "events_per_sec": result.features.events_per_sec,
-            "renames_per_sec": result.features.renames_per_sec,
-            "avg_entropy": result.features.avg_entropy,
-            "new_file_rate": result.features.new_file_rate,
-            "extension_change_rate": result.features.extension_change_rate,
-            "ransom_note_count": result.features.ransom_note_count,
-            "ransom_note_files": result.features.ransom_note_files,
-            "ransom_note_folders": result.features.ransom_note_folders,
-            "total_events": result.features.total_events,
-            "process_name": result.features.process_name,
-            "process_pid": result.features.process_pid,
-            "detected_processes": result.features.detected_processes,
-            "is_ransomware": result.is_ransomware,
-            "severity": result.severity,
-            "risk_level": result.risk_level,
-            "detection_layer": result.detection_layer,
-            "rule_reasons": result.rule_reasons,
-            "ml_probability": result.ml_probability,
-            "risk_score": result.risk_score,
-            "model_version": result.model_version,
-            "affected_files": result.features.affected_files,
-            "response_actions": asdict(response_report) if response_report else None,
-        }
-        try:
-            resp = self._client.post("/api/v1/telemetry", headers=self._headers(), json=payload)
-            if resp.status_code in (200, 201):
-                return resp.json()
-            logger.warning("Telemetry ingest returned %s: %s", resp.status_code, resp.text)
-            return None
-        except httpx.HTTPError as exc:
-            logger.warning("Telemetry ingest error: %s", exc)
-            return None
+        return asdict(response_report) if response_report else {}
 
     def close(self) -> None:
-        self._client.close()
+        return None

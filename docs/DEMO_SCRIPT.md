@@ -1,40 +1,35 @@
-# Sentinel — 60-Second Live Demo Script
+# Sentinel — 60-Second Live Demo Script (Flask Edition)
 
-**Goal:** Prove zero false positives on normal activity, sub-5-second detection with process attribution and **High** risk on a simulated attack, one-click process stop, and exact byte-for-byte restoration.
+**Goal:** Show zero false positives on normal activity, sub-5-second detection with process attribution and **High** risk on a simulated attack, automated containment, process termination, and byte-for-byte restoration from one screen.
 
 ---
 
-### Setup (Before Presenting)
-Run the one-command launcher from the repository root:
+### Setup
+Run Sentinel from the repository root:
 ```bash
-python run_demo.py
+python app.py
 ```
-Open **http://localhost:8000** in the browser and sign in with `owner@acme.sec` / `SentinelDemo!2026`. Keep the **SOC Overview** tab open so the live WebSocket chart is visible.
+Open **http://127.0.0.1:5000** in your browser. Verify the header pill shows **Monitoring**, `./sandbox` contains 24 protected dummy files, and **Current risk score** sits at **0 / Low**.
 
 ---
 
 ### 0:00 – 0:15 | Step 1: Normal Activity (Zero Alerts)
-In a second terminal from the repository root:
-```bash
-python sentinel.py simulate --mode normal --path sandbox --cycles 4
-```
-- **Show:** The **Live Endpoint Behavioural Activity** chart updates in real time (`events/s ~1`, `avg_entropy ~4.3`), Risk Gauge stays **Low Risk**, and **0 incidents** are raised.
+1. Click **Normal Activity**.
+2. **Show:** Benign edits run inside `./sandbox`, the **Live Risk Score** canvas chart polls every 2 seconds showing low activity (`Low` below 35), and **Detections today** remains **0**.
 
-### 0:15 – 0:35 | Step 2: Launch Safe Ransomware Attack & Alert Popup
-Run the reversible attack simulator (with `--hold-seconds 25` so the process stays alive for termination):
-```bash
-python sentinel.py simulate --mode attack --path sandbox --hold-seconds 25
-```
-- **Show within ~2–5 seconds:**
-  - Fake ransom note `HOW_TO_DECRYPT.txt` drops and files rename to `.locked` / `.encrypted` with entropy `~7.9`.
-  - **Local Endpoint Popup** (Tkinter) + **Web SOC Alert Popup** appear immediately showing **High Risk**, Risk Score (`90+`), and responsible process **`python.exe` (PID ...)**.
-  - Agent automatically backs up untouched files and locks `./sandbox` read-only.
+### 0:15 – 0:35 | Step 2: Simulate Attack & Automatic Containment
+1. Click **Simulate Attack**.
+2. **Show within ~2–5 seconds:**
+   - The risk chart spikes past **70**, the status pill flips to **Contained**, and the red alert banner appears with **High Risk** and exact trigger reasons (`HOW_TO_DECRYPT.txt` ransom-note drop, rapid `.locked`/`.encrypted` renames, high Shannon entropy).
+   - **Attributed Process** identifies the child Python simulator process and its OS **PID**.
+   - **Automated Containment** confirms untouched files were copied to `.sentinel_backup/` and `./sandbox` is locked read-only.
+   - The **Event Log** table updates immediately with the new **High** row from `agent/.sentinel/events.db`.
 
-### 0:35 – 0:50 | Step 3: One-Click Stop Process
-- Click **Stop Process** in the SOC Alert Popup (or open the Incident Drawer and click **Stop Process**).
-- **Show:** Confirmation banner `"Confirmed process python.exe (PID ...) terminated"` appears, and the simulator terminal exits immediately.
-- Optional: Run `python sentinel.py events --last 5` to show the offline SQLite audit log in `agent/.sentinel/events.db`.
+### 0:35 – 0:45 | Step 3: Stop Suspicious Process
+1. Click **Stop Suspicious Process** (amber button).
+2. **Show:** Flask sends the PID to the guarded terminator in `process_tracker.py`, stops the simulator process immediately, and records the termination result in the Event Log.
 
-### 0:50 – 0:60 | Step 4: Restore Sandbox Cleanly
-- Click **Restore Sandbox** on the **Safe Attack Demo** page (or run `python sentinel.py restore --path sandbox`).
-- **Show:** Toast confirms restoration, all `.locked`/`.encrypted` files are decoded byte-for-byte, `HOW_TO_DECRYPT.txt` is removed, and the host returns to **Online / Low Risk**.
+### 0:45 – 0:60 | Step 4: Restore Files Byte-for-Byte
+1. Click **Restore Files** (green button).
+2. **Show:** Permissions are unlocked, fake ransom notes are deleted, all `.locked`/`.encrypted` files are decoded byte-for-byte back to their exact original contents, and status returns cleanly to **Monitoring** (`Low` risk).
+3. *(Optional)* Click **Reset Demo** to wipe and regenerate 24 fresh dummy files for the next presenter.

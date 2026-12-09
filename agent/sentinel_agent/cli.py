@@ -29,50 +29,24 @@ logging.basicConfig(
 logger = logging.getLogger("sentinel.agent")
 
 
-def cmd_enroll(args: argparse.Namespace, settings: AgentSettings) -> int:
-    if args.server_url:
-        settings.server_url = args.server_url
-    if args.watch_path:
-        settings.watch_path = Path(args.watch_path)
-
-    client = SentinelServerClient(settings)
-    try:
-        data = client.enroll(args.key, hostname=args.hostname)
-        print(f"Enrolled successfully: agent_id={data['agent_id']} hostname={data['hostname']}")
-        client.sync_model()
-        return 0
-    finally:
-        client.close()
-
-
 def run_agent_loop(
     settings: AgentSettings,
     *,
-    enrollment_key: str = "",
     hostname: str = None,
     stop_event=None,
     on_ready=None,
 ) -> int:
-    """Start the endpoint agent monitoring loop (reusable by CLI and run_demo.py)."""
+    """Start the endpoint agent monitoring loop (reusable by CLI and Flask backend)."""
     client = SentinelServerClient(settings)
     event_store = EventStore(settings.events_db_path)
-
-    if enrollment_key and not client.api_key:
-        for attempt in range(1, 11):
-            try:
-                client.enroll(enrollment_key, hostname=hostname)
-                break
-            except Exception as exc:
-                logger.warning("Enrollment attempt %d/10 failed (%s); retrying in 2s...", attempt, exc)
-                time.sleep(2.0)
 
     if "sandbox" in settings.watch_path.name.lower() and not (settings.watch_path / ".sentinel_sandbox").exists():
         init_sandbox(settings.watch_path, settings.sandbox_root)
 
     if not client.sync_model():
         raise RuntimeError(
-            f"ML model artifact not available from server or local models/ directory (expected {settings.model_path}). "
-            "Run: python server/train_model.py"
+            f"ML model artifact not available locally (expected {settings.model_path}). "
+            "Run: python train_model.py"
         )
 
     detector = TwoLayerDetector(
@@ -224,7 +198,6 @@ def cmd_run(args: argparse.Namespace, settings: AgentSettings) -> int:
         settings.agent_api_key = args.api_key
     return run_agent_loop(
         settings,
-        enrollment_key=args.enrollment_key or "",
         hostname=args.hostname,
     )
 
@@ -295,17 +268,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sentinel-agent", description="Sentinel Endpoint Security Agent")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_enroll = sub.add_parser("enroll", help="Enroll this endpoint using an org enrollment key")
-    p_enroll.add_argument("--key", required=True, help="Organization enrollment key")
-    p_enroll.add_argument("--server-url", default=None)
-    p_enroll.add_argument("--watch-path", default=None)
-    p_enroll.add_argument("--hostname", default=None)
-
     p_run = sub.add_parser("run", help="Run the endpoint monitoring daemon")
     p_run.add_argument("--server-url", default=None)
     p_run.add_argument("--watch-path", default=None)
     p_run.add_argument("--api-key", default=None)
-    p_run.add_argument("--enrollment-key", default=None)
     p_run.add_argument("--hostname", default=None)
 
     p_init = sub.add_parser("init-sandbox", help="Populate the safe simulation sandbox folder")
@@ -336,8 +302,6 @@ def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.command == "enroll":
-        return cmd_enroll(args, settings)
     if args.command == "run":
         return cmd_run(args, settings)
     if args.command == "init-sandbox":
