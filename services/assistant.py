@@ -98,10 +98,23 @@ def _layer1_explain(
     if intent == "honeypots":
         touched_list = honeypots.get("triggered_files") or (active_inc or {}).get("honeypot_files") or []
         if touched_list:
-            answer = (
-                f"Honeypot tripwire fired at {_fmt_clock(honeypots.get('last_touched_at'))}: "
-                f"{', '.join(touched_list)} was touched, raising an immediate High risk alert."
-            )
+            affected_now = int(status.get("affected_file_count", 0))
+            if affected_now > 0:
+                answer = (
+                    f"Mass encryption in progress. {affected_now} files affected, "
+                    f"{len(touched_list)} of them decoys ({', '.join(touched_list)}). "
+                    f"Last decoy hit at {_fmt_clock(honeypots.get('last_touched_at'))}."
+                )
+            elif len(touched_list) == 1:
+                answer = (
+                    f"Decoy file touched: {touched_list[0]} at "
+                    f"{_fmt_clock(honeypots.get('last_touched_at'))}. Process {proc_desc}."
+                )
+            else:
+                answer = (
+                    f"Decoy files touched: {', '.join(touched_list)} at "
+                    f"{_fmt_clock(honeypots.get('last_touched_at'))}. Process {proc_desc}."
+                )
         else:
             answer = (
                 f"{honeypots.get('armed_count', 0)} of {honeypots.get('total_count', 5)} "
@@ -129,11 +142,12 @@ def _layer1_explain(
         else:
             answer = f"No individual file paths were flagged in {proc_desc}; {status.get('affected_file_count', 0)} affected files remain on disk."
     elif intent == "containment":
-        lock_msg = "locked the sandbox read-only" if locked else "attempted read-only lock"
-        snap_count = status.get("snapshot_file_count", backed_up)
+        snap_count = status.get("snapshot_file_count", 0)
+        verified_count = int(backed_up or snap_count or 0)
+        lock_msg = "folder locked read-only" if locked else "read-only lock attempted"
         answer = (
-            f"Containment preserved a clean pre-attack snapshot of {backed_up or snap_count} file(s) "
-            f"and {lock_msg}. Active writer state: {proc_desc}."
+            f"{verified_count} files verified in snapshot, {lock_msg}. "
+            f"Active writer state: {proc_desc}."
         )
     elif intent == "safe_to_restore":
         if sim_alive:
@@ -169,14 +183,22 @@ def _layer1_explain(
                 f"({active_inc.get('files_restored', 0)} files recovered)."
             )
         else:
-            note_cnt = int(inc_feats.get("ransom_note_count", 0))
-            ev_total = int(inc_feats.get("total_events", len(affected)))
-            lock_phrase = "so Sentinel locked the folder." if locked else "and Sentinel logged containment."
-            answer = (
-                f"At {ts_clock} a process called {proc_desc} modified {ev_total} items "
-                f"and left {note_cnt} ransom note(s) (score {score}/100, {level}). "
-                f"That pattern matches ransomware, {lock_phrase}"
+            summary_line = ref.get("headline") or (active_inc or {}).get("title")
+            snap_count = int(backed_up or status.get("snapshot_file_count", 0) or 0)
+            lock_phrase = (
+                f"{snap_count} files verified in snapshot, folder locked read-only."
+                if locked
+                else f"{snap_count} files verified in snapshot."
             )
+            if summary_line:
+                answer = f"{summary_line} Score {score}/100 ({level}). {lock_phrase}"
+            else:
+                note_cnt = int(inc_feats.get("ransom_note_count", 0))
+                ev_total = int(inc_feats.get("total_events", len(affected)))
+                answer = (
+                    f"At {ts_clock} a process called {proc_desc} modified {ev_total} items "
+                    f"and left {note_cnt} ransom note(s) (score {score}/100, {level}). {lock_phrase}"
+                )
 
     return {
         "answer": answer,

@@ -89,6 +89,12 @@ def create_app(
     def api_telemetry():
         return jsonify(service.get_telemetry())
 
+    @app.route("/api/activity", methods=["GET"])
+    def api_activity():
+        limit = request.args.get("limit", default=8, type=int)
+        limit = max(1, min(limit, 50))
+        return jsonify(service.get_recent_activity(limit=limit))
+
     @app.route("/api/events", methods=["GET"])
     def api_events():
         limit = request.args.get("limit", default=40, type=int)

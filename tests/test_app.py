@@ -256,6 +256,145 @@ def test_detections_today_vs_all_time(tmp_path):
     status = app.test_client().get("/api/status").get_json()
     assert status["detections_total"] == 2
     assert status["detections_today"] == 1
+    app.test_client().post("/api/restore", json={})
+
+
+def test_status_never_returns_negative_counts(tmp_path):
+    cfg = _make_test_config(tmp_path)
+    app = create_app(cfg, start_monitor=False)
+    service = app.extensions["sentinel_service"]
+    client = app.test_client()
+
+    with service._lock:
+        service._state["current_score"] = -42
+    service.started_at = service.started_at + 5000.0  # force monotonic delta < 0
+
+    status = client.get("/api/status").get_json()
+    for field in (
+        "protected_file_count",
+        "affected_file_count",
+        "sandbox_file_count",
+        "snapshot_file_count",
+        "risk_score",
+        "detections_today",
+        "detections_total",
+        "uptime_seconds",
+    ):
+        assert status[field] >= 0
+    assert status["honeypots"]["armed_count"] >= 0
+
+
+def test_containment_snapshot_count_nonzero_and_attack_vs_decoy_headlines(tmp_path):
+    from sentinel_agent.detector import DetectionResult
+    from sentinel_agent.features import WindowFeatures
+
+    cfg = _make_test_config(tmp_path)
+    app = create_app(cfg, start_monitor=False)
+    service = app.extensions["sentinel_service"]
+    client = app.test_client()
+
+    # Case 1: Decoy-only touch -> headline leads with decoy file
+    decoy_ev = service.trigger_honeypot_alert(
+        ["passwords_backup.xlsx"],
+        process_name="python",
+        pid=1949,
+    )
+    assert decoy_ev["headline"] == "Decoy file touched: passwords_backup.xlsx. Process python, PID 1949."
+    events_decoy = client.get("/api/events").get_json()
+    assert events_decoy[0]["reasons"][0] == decoy_ev["headline"]
+    assert "Backed up 0" not in events_decoy[0]["action_taken"]
+    assert "24 files verified in snapshot" in events_decoy[0]["action_taken"]
+
+    ans_decoy = client.post("/api/assistant", json={"question": "What happened?"}).get_json()
+    assert "Decoy file touched: passwords_backup.xlsx" in ans_decoy["answer"]
+    ans_cont = client.post("/api/assistant", json={"question": "What did containment do?"}).get_json()
+    assert "24 files verified in snapshot" in ans_cont["answer"]
+
+    client.post("/api/restore", json={})
+
+    # Case 2: Mass encryption together with decoys -> headline leads with mass encryption
+    run_attack_simulation(cfg.sandbox_dir, cfg.sandbox_dir, delay_ms=0, extension_mode="mixed")
+    report = service.monitor.responder.respond(cfg.sandbox_dir, cfg.backup_dir, [])
+    assert report.files_backed_up == 24
+    assert "Backed up 0" not in " ".join(report.actions_taken)
+    assert "24 files verified in snapshot" in " ".join(report.actions_taken)
+
+    feats = WindowFeatures(
+        events_per_sec=14.0,
+        renames_per_sec=6.0,
+        avg_entropy=7.4,
+        new_file_rate=1.0,
+        extension_change_rate=6.0,
+        ransom_note_count=2,
+        total_events=30,
+        window_seconds=5.0,
+        process_name="python",
+        process_pid=1949,
+        affected_files=[str(cfg.sandbox_dir / "HOW_TO_DECRYPT.txt")],
+    )
+    res = DetectionResult(
+        is_ransomware=True,
+        severity="high",
+        risk_level="High",
+        detection_layer="both",
+        rule_triggered=True,
+        ml_triggered=True,
+        rule_reasons=["Rapid renames + high entropy"],
+        ml_probability=0.98,
+        risk_score=96,
+        model_version=service.detector.model_version,
+        features=feats,
+    )
+    service._on_detection(res, report)
+
+    status = client.get("/api/status").get_json()
+    headline = status["latest_detection"]["headline"]
+    assert headline.startswith("Mass encryption in progress.")
+    assert "of them decoys" in headline
+    assert "Process python, PID 1949." in headline
+
+    events_attack = client.get("/api/events").get_json()
+    assert events_attack[0]["reasons"][0].startswith("Mass encryption in progress.")
+    assert "24 files verified in snapshot" in events_attack[0]["action_taken"]
+
+    incidents = client.get("/api/incidents").get_json()["incidents"]
+    assert incidents[0]["files_backed_up"] == 24
+
+    ans_attack = client.post("/api/assistant", json={"question": "What happened?"}).get_json()
+    assert ans_attack["answer"].startswith("Mass encryption in progress.")
+
+    pdf_res = client.get(f"/api/incidents/{incidents[0]['id']}/report.pdf")
+    assert pdf_res.status_code == 200
+    assert pdf_res.data.startswith(b"%PDF-")
+
+    client.post("/api/restore", json={})
+
+
+def test_recent_activity_endpoint_returns_latest_8_events(tmp_path):
+    cfg = _make_test_config(tmp_path)
+    app = create_app(cfg, start_monitor=False)
+    service = app.extensions["sentinel_service"]
+    client = app.test_client()
+
+    empty_res = client.get("/api/activity")
+    assert empty_res.status_code == 200
+    assert empty_res.get_json() == []
+
+    for idx in range(10):
+        service.monitor.extractor.add_event(
+            "modified" if idx % 2 == 0 else "moved",
+            str(cfg.sandbox_dir / f"doc_{idx}.txt"),
+        )
+
+    act_res = client.get("/api/activity?limit=8")
+    assert act_res.status_code == 200
+    rows = act_res.get_json()
+    assert len(rows) == 8
+    # Newest first: doc_9.txt .. doc_2.txt
+    assert rows[0]["file_name"] == "doc_9.txt"
+    assert rows[0]["event_type"] == "moved"
+    assert rows[7]["file_name"] == "doc_2.txt"
+    assert "ts" in rows[0]
 
 
 def test_clean_clone_first_start_trains_model_and_builds_sandbox(tmp_path):

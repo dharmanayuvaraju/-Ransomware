@@ -29,6 +29,33 @@ def _parse_iso_epoch(iso_str: str) -> float:
         return time.time()
 
 
+def format_incident_headline(
+    *,
+    honeypot_files: List[str],
+    non_decoy_affected: int,
+    process_name: Optional[str],
+    pid: Optional[int],
+    reasons: Optional[List[str]] = None,
+    has_mass_activity: bool = False,
+) -> str:
+    """Build canonical Situation band / Event Log / Assistant wording."""
+    proc_label = process_name if process_name and process_name != "unknown" else "unknown"
+    proc_clause = f"Process {proc_label}, PID {pid}." if pid else f"Process {proc_label}."
+    decoy_count = len(honeypot_files)
+    affected = max(0, int(non_decoy_affected))
+    wider_attack = bool(has_mass_activity or affected > 0)
+
+    if decoy_count > 0 and wider_attack:
+        return f"Mass encryption in progress. {affected} files affected, {decoy_count} of them decoys. {proc_clause}"
+    if decoy_count == 1:
+        return f"Decoy file touched: {honeypot_files[0]}. {proc_clause}"
+    if decoy_count > 1:
+        return f"Decoy files touched: {', '.join(honeypot_files)}. {proc_clause}"
+
+    lead = (reasons[0] if reasons else "Mass encryption in progress").strip().rstrip(".")
+    return f"{lead}. {affected} files affected. {proc_clause}"
+
+
 class IncidentManager:
     """Persists and groups detections within a 60-second window into single incidents."""
 
@@ -126,6 +153,7 @@ class IncidentManager:
         containment_actions: List[str],
         honeypot_files: List[str],
         telemetry_snapshot: List[Dict[str, Any]],
+        title_override: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Insert a new incident or group into an open/recent one detected within 60 seconds."""
         now_epoch = _parse_iso_epoch(ts)
@@ -159,10 +187,12 @@ class IncidentManager:
                     new_pid = existing["pid"] or pid
                     hp_flag = 1 if (existing["honeypot_touched"] or bool(merged_honeypots)) else 0
                     merged_tel = (telemetry_snapshot or existing["telemetry"])[-60:]
+                    new_title = title_override or existing["title"]
 
                     conn.execute(
                         """
                         UPDATE incidents SET
+                            title = ?,
                             status = ?,
                             last_activity_at = ?,
                             contained_at = ?,
@@ -182,6 +212,7 @@ class IncidentManager:
                         WHERE id = ?
                         """,
                         (
+                            new_title,
                             new_status,
                             ts,
                             new_contained,
@@ -207,7 +238,9 @@ class IncidentManager:
 
             inc_id = f"INC-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4].upper()}"
             proc_label = process_name or "unattributed process"
-            if honeypot_files:
+            if title_override:
+                title = title_override
+            elif honeypot_files:
                 title = f"Canary decoy & encryption burst by {proc_label}"
             else:
                 title = f"Ransomware behaviour detected from {proc_label}"

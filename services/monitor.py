@@ -34,7 +34,7 @@ from sentinel_agent.simulator import (
 from sentinel_agent.watcher import EndpointMonitor
 from services.alerts import maybe_send_email_alert
 from services.honeypots import HONEYPOT_FOLDER_NAME, HoneypotManager
-from services.incidents import IncidentManager
+from services.incidents import IncidentManager, format_incident_headline
 from services.snapshot import SnapshotManager
 
 logger = logging.getLogger("sentinel.monitor")
@@ -117,6 +117,7 @@ class SentinelService:
         self._pending_honeypot_hits: List[str] = []
 
         self._telemetry_ring: deque[Dict[str, Any]] = deque(maxlen=60)
+        self._activity_ring: deque[Dict[str, Any]] = deque(maxlen=50)
         self._telemetry_ring.append(
             {
                 "ts": _utc_now_iso(),
@@ -164,6 +165,8 @@ class SentinelService:
             on_telemetry=self._on_telemetry,
         )
         self._install_fast_process_tracker()
+        self._install_activity_tap()
+        self._install_snapshot_aware_responder()
 
         if start_monitor:
             t = threading.Thread(target=self._monitor_loop, daemon=True, name="sentinel-monitor")
@@ -219,6 +222,108 @@ class SentinelService:
             return None
 
         self.monitor.tracker.identify_process = _fast_identify  # type: ignore[method-assign]
+
+    def _install_activity_tap(self) -> None:
+        """Tap SlidingWindowExtractor.add_event to feed the console's Recent activity feed."""
+        orig_add = self.monitor.extractor.add_event
+
+        def _tapped_add_event(
+            event_type: str,
+            src_path: str,
+            dest_path: Optional[str] = None,
+            entropy: Optional[float] = None,
+            process_name: Optional[str] = None,
+            process_pid: Optional[int] = None,
+        ) -> None:
+            orig_add(
+                event_type,
+                src_path,
+                dest_path=dest_path,
+                entropy=entropy,
+                process_name=process_name,
+                process_pid=process_pid,
+            )
+            self.record_activity(
+                event_type=event_type,
+                file_path=dest_path or src_path,
+                process_name=process_name,
+                pid=process_pid,
+            )
+
+        self.monitor.extractor.add_event = _tapped_add_event  # type: ignore[method-assign]
+
+    def _install_snapshot_aware_responder(self) -> None:
+        """Ensure containment reports the rolling snapshot count instead of backed_up=0."""
+        base_responder = self.monitor.responder
+
+        def _snapshot_respond(
+            watch_path: Path,
+            backup_root: Path,
+            affected_files: Optional[Any] = None,
+        ) -> ResponseReport:
+            _, live_backed_up, backup_errors = base_responder.backup_untouched_files(
+                watch_path, backup_root, affected_files
+            )
+            locked_count, lock_errors = base_responder.lock_folder_readonly(watch_path)
+            errors = list(backup_errors) + list(lock_errors)
+            snap_count = max(0, int(self.snapshot.snapshot_count()))
+            verified = snap_count if snap_count > 0 else int(live_backed_up)
+            logger.warning(
+                "Containment executed on %s: backed_up=%d locked=%d errors=%d",
+                watch_path,
+                verified,
+                locked_count,
+                len(errors),
+            )
+            return ResponseReport(
+                folder_locked=len(lock_errors) == 0,
+                backup_created=verified > 0,
+                backup_dir=str(self.config.snapshot_dir),
+                files_backed_up=verified,
+                files_locked=locked_count,
+                actions_taken=[
+                    f"{verified} files verified in snapshot, folder locked read-only"
+                    if len(lock_errors) == 0
+                    else f"{verified} files verified in snapshot"
+                ],
+                errors=errors,
+            )
+
+        base_responder.respond = _snapshot_respond  # type: ignore[method-assign]
+
+    def record_activity(
+        self,
+        *,
+        event_type: str,
+        file_path: str,
+        process_name: Optional[str] = None,
+        pid: Optional[int] = None,
+        ts: Optional[str] = None,
+    ) -> None:
+        p = Path(file_path)
+        if p.name.startswith(".sentinel"):
+            return
+        try:
+            display_name = str(p.relative_to(self.config.sandbox_dir)).replace("\\", "/")
+        except ValueError:
+            display_name = p.name
+        with self._lock:
+            self._activity_ring.append(
+                {
+                    "ts": ts or _utc_now_iso(),
+                    "event_type": str(event_type),
+                    "file_name": display_name,
+                    "process_name": process_name,
+                    "pid": pid,
+                }
+            )
+
+    def get_recent_activity(self, limit: int = 8) -> List[Dict[str, Any]]:
+        safe_limit = max(1, min(50, int(limit)))
+        with self._lock:
+            items = list(self._activity_ring)
+        items.reverse()
+        return items[:safe_limit]
 
     def get_sandbox_counts(self) -> Dict[str, int]:
         """Count protected clean/target files vs affected (encrypted/ransom-note), excluding honeypots."""
@@ -335,15 +440,12 @@ class SentinelService:
 
             # Any honeypot touch triggers immediate High detection regardless of ML score
             effective_score = int(result.risk_score)
-            reasons = list(result.rule_reasons)
+            reasons = [r for r in result.rule_reasons if not str(r).startswith("Decoy file touched")]
             layer = result.detection_layer
             if all_hp:
                 for hp in all_hp:
                     self.honeypots.record_touch(hp)
                 effective_score = max(effective_score, 94)
-                hp_reason = f"Decoy file touched ({', '.join(all_hp)})"
-                if hp_reason not in reasons:
-                    reasons.insert(0, hp_reason)
                 if layer == "none":
                     layer = "honeypot"
                 elif "honeypot" not in layer:
@@ -353,6 +455,35 @@ class SentinelService:
                 reasons = [
                     f"Random Forest anomaly probability {result.ml_probability * 100:.1f}% exceeded threshold"
                 ]
+
+            counts_now = self.get_sandbox_counts()
+            non_vault_paths = [
+                p for p in (feats.affected_files if feats else [])
+                if HONEYPOT_FOLDER_NAME not in Path(p).parts
+            ]
+            effective_affected = max(counts_now["affected_file_count"], len(non_vault_paths))
+            has_mass_activity = bool(
+                effective_affected > 0
+                or result.ml_triggered
+                or (
+                    feats
+                    and (
+                        feats.renames_per_sec > 0
+                        or feats.extension_change_rate > 0
+                        or feats.ransom_note_count > 0
+                        or feats.avg_entropy >= 6.8
+                    )
+                )
+            )
+            headline = format_incident_headline(
+                honeypot_files=all_hp,
+                non_decoy_affected=effective_affected,
+                process_name=proc_name,
+                pid=proc_pid,
+                reasons=reasons,
+                has_mass_activity=has_mass_activity,
+            )
+            logged_reasons = [headline] + [r for r in reasons if r != headline]
 
             level = score_to_risk_level(effective_score)
             feat_dict = feats.to_dict() if feats else {}
@@ -365,23 +496,18 @@ class SentinelService:
                 "ransom_note_count": int(feat_dict.get("ransom_note_count", 0)),
             }
 
-            snap_count = self.snapshot.snapshot_count()
+            snap_count = max(0, int(self.snapshot.snapshot_count()))
             live_backed_up = report.files_backed_up if report else 0
-            true_backed_up = max(live_backed_up, snap_count)
+            true_backed_up = snap_count if snap_count > 0 else int(live_backed_up)
             files_locked = report.files_locked if report else 0
             folder_locked = bool(report and (report.folder_locked or report.files_locked > 0))
 
-            actions_taken: List[str] = []
-            if true_backed_up > 0:
-                actions_taken.append(
-                    f"Preserved {true_backed_up} protected file(s) via clean pre-attack snapshot"
-                )
             if folder_locked:
-                actions_taken.append(
-                    f"Locked {files_locked} file(s) and sandbox directory read-only"
-                )
-            if not actions_taken:
-                actions_taken.append("Alert logged")
+                actions_taken = [
+                    f"{true_backed_up} files verified in snapshot, folder locked read-only"
+                ]
+            else:
+                actions_taken = [f"{true_backed_up} files verified in snapshot"]
             actions_summary = "; ".join(actions_taken)
 
             tag = "honeypot" if all_hp else layer
@@ -391,7 +517,7 @@ class SentinelService:
                 layer=tag,
                 process_name=proc_name,
                 pid=proc_pid,
-                reasons=reasons,
+                reasons=logged_reasons,
                 features=feat_dict,
                 action_taken=actions_summary,
             )
@@ -419,7 +545,7 @@ class SentinelService:
                 layer=layer,
                 process_name=proc_name,
                 pid=proc_pid,
-                reasons=reasons,
+                reasons=logged_reasons,
                 features=self._state["last_features"],
                 affected_files=affected_list,
                 files_backed_up=true_backed_up,
@@ -427,16 +553,19 @@ class SentinelService:
                 containment_actions=actions_taken,
                 honeypot_files=all_hp,
                 telemetry_snapshot=list(self._telemetry_ring),
+                title_override=headline,
             )
 
             detection_payload = {
                 "ts": now_iso,
                 "incident_id": inc["id"],
+                "headline": headline,
+                "non_decoy_affected": effective_affected,
                 "risk_score": effective_score,
                 "risk_level": level,
                 "layer": layer,
                 "ml_probability": round(float(result.ml_probability), 4),
-                "reasons": reasons,
+                "reasons": logged_reasons,
                 "features": dict(self._state["last_features"]),
                 "process_name": proc_name or "unknown",
                 "pid": proc_pid,
@@ -580,7 +709,16 @@ class SentinelService:
         counts = self.get_sandbox_counts()
         snap = self.snapshot.get_manifest()
         hp = self.honeypots.get_status()
+        hp["armed_count"] = max(0, int(hp.get("armed_count", 0)))
+        hp["total_count"] = max(0, int(hp.get("total_count", 0)))
         today_cnt, total_cnt = self._detection_counts()
+
+        protected_cnt = max(0, int(counts.get("protected_file_count", 0)))
+        affected_cnt = max(0, int(counts.get("affected_file_count", 0)))
+        snap_cnt = max(0, int(snap.get("file_count", 0)))
+        today_cnt = max(0, int(today_cnt))
+        total_cnt = max(0, int(total_cnt))
+        uptime_sec = max(0, int(time.monotonic() - self.started_at))
 
         with self._lock:
             sim_proc: Optional[subprocess.Popen] = self._state.get("sim_proc")
@@ -589,10 +727,25 @@ class SentinelService:
             contained = bool(self._state.get("contained"))
             restoring = bool(self._state.get("restoring"))
             restored_summary = self._state.get("restored_summary")
-            score = int(self._state.get("current_score", 0))
+            score = max(0, min(100, int(self._state.get("current_score", 0))))
             level = score_to_risk_level(score)
             features = dict(self._state.get("last_features") or {})
             inc_id = self._state.get("current_incident_id")
+
+            if latest is not None and (affected_cnt > latest.get("non_decoy_affected", 0) or not latest.get("headline")):
+                merged_affected = max(affected_cnt, int(latest.get("non_decoy_affected", 0)))
+                hp_files = latest.get("honeypot_files") or hp.get("triggered_files") or []
+                latest = dict(latest)
+                latest["non_decoy_affected"] = merged_affected
+                latest["headline"] = format_incident_headline(
+                    honeypot_files=hp_files,
+                    non_decoy_affected=merged_affected,
+                    process_name=latest.get("process_name"),
+                    pid=latest.get("pid"),
+                    reasons=latest.get("reasons"),
+                    has_mass_activity=merged_affected > 0,
+                )
+                self._state["latest_detection"] = latest
 
             if restoring:
                 monitoring_state = "Restoring"
@@ -600,8 +753,8 @@ class SentinelService:
             elif contained:
                 monitoring_state = "Contained"
                 proc_label = f"{latest.get('process_name', 'unknown')} (PID {latest.get('pid') or 'N/A'})" if latest else "unknown"
-                backed = (latest or {}).get("response_actions", {}).get("files_backed_up", snap.get("file_count", 0))
-                status_msg = f"Contained. {backed} files protected in snapshot, folder locked read-only ({proc_label})."
+                backed = max(0, int((latest or {}).get("response_actions", {}).get("files_backed_up", snap_cnt)))
+                status_msg = f"{backed} files verified in snapshot, folder locked read-only ({proc_label})."
             elif latest is not None or level == "High" or sim_alive:
                 monitoring_state = "Detection in progress"
                 status_msg = "Suspicious file activity detected. Evaluating and applying containment."
@@ -610,7 +763,7 @@ class SentinelService:
                 status_msg = restored_summary
             else:
                 monitoring_state = "Monitoring"
-                status_msg = f"Watching {counts['protected_file_count']} files. Nothing unusual in the last 5 minutes."
+                status_msg = f"Watching {protected_cnt} files. Nothing unusual in the last 5 minutes."
 
         return {
             "monitoring": monitoring_state,
@@ -618,12 +771,12 @@ class SentinelService:
             "watching": self._start_monitor_enabled,
             "watched_path": str(self.config.sandbox_dir.resolve()),
             "hostname": self.hostname,
-            "uptime_seconds": int(time.monotonic() - self.started_at),
+            "uptime_seconds": uptime_sec,
             "model_version": self.detector.model_version,
-            "protected_file_count": counts["protected_file_count"],
-            "affected_file_count": counts["affected_file_count"],
-            "sandbox_file_count": counts["protected_file_count"],
-            "snapshot_file_count": int(snap.get("file_count", 0)),
+            "protected_file_count": protected_cnt,
+            "affected_file_count": affected_cnt,
+            "sandbox_file_count": protected_cnt,
+            "snapshot_file_count": snap_cnt,
             "last_snapshot_at": snap.get("updated_at"),
             "risk_score": score,
             "risk_level": level,
@@ -644,13 +797,20 @@ class SentinelService:
         rows = self.event_store.get_recent_events(limit=limit)
         out = []
         for r in rows:
-            score = int(r.get("score", 0))
+            score = max(0, min(100, int(r.get("score", 0))))
             layer = str(r.get("layer", "rule"))
+            reasons_joined = " ".join(str(x) for x in (r.get("reasons") or [])).lower()
             out.append(
                 {
                     **r,
+                    "score": score,
                     "risk_level": score_to_risk_level(score),
-                    "is_honeypot": "honeypot" in layer or any("decoy file touched" in str(x).lower() for x in (r.get("reasons") or [])),
+                    "is_honeypot": (
+                        "honeypot" in layer
+                        or "decoy file touched" in reasons_joined
+                        or "decoy files touched" in reasons_joined
+                        or "of them decoys" in reasons_joined
+                    ),
                 }
             )
         return out
@@ -697,6 +857,7 @@ class SentinelService:
                 stderr=subprocess.DEVNULL,
             )
             self._state["sim_proc"] = proc
+            self._state["normal_busy"] = False
             self._state["restored_summary"] = None
             self._state["attributed_pids"].add(proc.pid)
             self._state["monitoring"] = "Detection in progress"
@@ -723,9 +884,32 @@ class SentinelService:
 
         def _worker() -> None:
             try:
-                simulate_normal_activity(
-                    self.config.sandbox_dir, self.config.sandbox_dir, cycles=4, delay_seconds=0.7
-                )
+                candidates = [
+                    p
+                    for p in sorted(self.config.sandbox_dir.rglob("*"))
+                    if p.is_file()
+                    and HONEYPOT_FOLDER_NAME not in p.relative_to(self.config.sandbox_dir).parts
+                    and p.name != SANDBOX_MARKER_FILE
+                    and not p.name.startswith(".sentinel")
+                    and not is_ransom_note_filename(p.name)
+                    and p.suffix.lower() not in LOCKED_EXTENSIONS
+                ]
+                for i in range(4):
+                    with self._lock:
+                        if not self._state.get("normal_busy") or self._state.get("sim_proc") is not None:
+                            break
+                    if not candidates:
+                        break
+                    target = candidates[i % len(candidates)]
+                    try:
+                        existing = target.read_text(encoding="utf-8", errors="ignore")
+                        target.write_text(
+                            existing + f"\n# Benign baseline edit {i + 1}\n",
+                            encoding="utf-8",
+                        )
+                    except OSError:
+                        break
+                    time.sleep(0.55)
             except Exception as exc:
                 logger.warning("Normal activity baseline failed: %s", exc)
             finally:

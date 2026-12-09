@@ -95,7 +95,7 @@ def generate_incident_pdf(incident: Dict[str, Any]) -> bytes:
         ["Attributed Process", proc_str],
         ["Detection Layer", incident.get("layer", "both")],
         ["Honeypot Involvement", hp_note],
-        ["Files Backed Up / Restored", f"{incident.get('files_backed_up', 0)} backed up / {incident.get('files_restored', 0)} restored"],
+        ["Files Verified in Snapshot / Restored", f"{incident.get('files_backed_up', 0)} files verified in snapshot / {incident.get('files_restored', 0)} restored"],
     ]
     t1 = Table(summary_rows, colWidths=[2.1 * inch, 4.9 * inch])
     t1.setStyle(
