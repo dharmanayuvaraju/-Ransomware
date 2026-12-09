@@ -1,0 +1,83 @@
+@font-face {
+  font-family: "Fraunces";
+  src: url("/static/fonts/fraunces-variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("/static/fonts/instrument-sans-variable.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/static/fonts/jetbrains-mono-variable.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+
+  --font-serif: "Fraunces", Georgia, serif;
+  --font-sans: "Instrument Sans", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --bg: #F4F1EA;
+  --surface: #EAE5DA;
+  --surface-elevated: #FAF8F3;
+  --ink: #14130F;
+  --ink-muted: #59554B;
+  --ink-faint: #7E796D;
+  --rule: #D9D4C7;
+  --rule-strong: #BEB7A5;
+
+  --signal-low: #4C7A3F;
+  --signal-low-tint: rgba(76, 122, 63, 0.11);
+  --signal-medium: #B7791F;
+  --signal-medium-tint: rgba(183, 121, 31, 0.12);
+  --signal-high: #E5391F;
+  --signal-high-tint: rgba(229, 57, 31, 0.11);
+  --signal-high-ink: #FFFDF8;
+
+  --lime: #C8F031;
+  --lime-ink: #14130F;
+
+  --radius-control: 4px;
+  --rail-width: 72px;
+  --ticker-height: 28px;
+  --topbar-height: 54px;
+  --container-max: 1440px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0F0E0C;
+  --surface: #171512;
+  --surface-elevated: #1E1B17;
+  --ink: #EDEAE0;
+  --ink-muted: #ABA598;
+  --ink-faint: #7B756A;
+  --rule: #2B2822;
+  --rule-strong: #433E35;
+
+  --signal-low: #6BA35B;
+  --signal-low-tint: rgba(107, 163, 91, 0.15);
+  --signal-medium: #D49333;
+  --signal-medium-tint: rgba(212, 147, 51, 0.15);
+  --signal-high: #E5391F;
+  --signal-high-tint: rgba(229, 57, 31, 0.16);
+  --signal-high-ink: #FFFDF8;
+
+  --lime: #C8F031;
+  --lime-ink: #14130F;
+}

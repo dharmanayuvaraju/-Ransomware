@@ -76,3 +76,32 @@ def test_simulator_mixed_extensions_ransom_notes_and_perfect_restore(tmp_path):
         actual_bytes = restored_path.read_bytes()
         assert actual_bytes == expected_bytes
         assert hashlib.sha256(actual_bytes).hexdigest() == hashlib.sha256(expected_bytes).hexdigest()
+
+
+def test_simulator_refuses_symlinks_escaping_sandbox(tmp_path, monkeypatch):
+    sandbox = tmp_path / "sandbox"
+    init_sandbox(sandbox, sandbox, num_files=3)
+    outside = tmp_path / "outside_target"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("do not touch", encoding="utf-8")
+
+    escape_link = sandbox / "escape_link"
+    try:
+        escape_link.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        # Windows without Developer Mode / SeCreateSymbolicLinkPrivilege: simulate symlink resolution
+        real_resolve = Path.resolve
+
+        def fake_resolve(self, *args, **kwargs):
+            if self == escape_link:
+                return outside.resolve()
+            return real_resolve(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", fake_resolve)
+
+    with pytest.raises(SandboxSafetyError):
+        assert_safe_sandbox_path(escape_link, sandbox, require_marker=False)
+
+    with pytest.raises(SandboxSafetyError):
+        run_attack_simulation(escape_link, sandbox, delay_ms=0)
+

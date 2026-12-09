@@ -1,0 +1,53 @@
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  body {
+    background: #FFFFFF !important;
+    color: #14130F !important;
+    background-image: none !important;
+  }
+
+  .ticker,
+  .rail,
+  .topbar-actions,
+  .drill-panel,
+  .table-toolbar,
+  dialog {
+    display: none !important;
+  }
+
+  .shell {
+    display: block !important;
+    padding: 0 !important;
+  }
+
+  .workspace {
+    margin-left: 0 !important;
+    padding: 0 !important;
+  }
+
+  .situation-band {
+    background: #FFFFFF !important;
+    color: #14130F !important;
+    border: 1px solid #14130F !important;
+    break-inside: avoid;
+  }
+
+  .grid-12 {
+    display: block !important;
+  }
+
+  .ruled-section,
+  .model-grid {
+    break-inside: avoid;
+    margin-top: 16pt;
+  }
+
+  a,
+  button {
+    color: #14130F !important;
+    border-color: #999 !important;
+  }
+}
