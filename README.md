@@ -8,7 +8,7 @@ Sentinel is a single-machine Python and Flask ransomware early-warning and conta
 - **Two-Layer Engine (Rules + Random Forest):** Evaluates deterministic heuristics and honeypot tripwires first, then scores each window with a Random Forest model (`models/model.pkl`), classifying activity into **Low** (`0–34`), **Medium** (`35–69`), or **High** (`70–100`) risk.
 - **Rolling Pre-Attack Snapshot & Recovery:** Refreshes a verified SHA-256 clean snapshot in `.sentinel_backup/snapshot/` every 30 seconds while risk stays Low so containment protects untouched files reliably and **Restore files** recovers every file byte-for-byte.
 - **Honeypot Canary Decoys:** Maintains five realistic decoy files inside `./sandbox/.vault/` (`passwords_backup.xlsx`, `wallet_recovery_seed.txt`, `payroll_2026_final.xlsx`, `board_minutes_confidential.docx`, `family_photos_backup.zip`) excluded from protected counts; touching any decoy raises an immediate **High** alert (`Decoy file touched`).
-- **Ask Sentinel Assistant & PDF Reports:** Built-in analyst drawer (`POST /api/assistant`) explains events offline using real telemetry/incident records (with optional OpenAI-compatible LLM enhancement via `SENTINEL_LLM_API_KEY`), alongside one-click downloadable PDF reports (`GET /api/incidents/<id>/report.pdf`).
+- **AI Assistant & PDF Reports:** Built-in analyst drawer (`POST /api/assistant`) explains events offline using real telemetry/incident records (with optional OpenAI-compatible LLM enhancement via `SENTINEL_LLM_API_KEY`), alongside one-click downloadable PDF reports (`GET /api/incidents/<id>/report.pdf`).
 
 ## Architecture Diagram
 
@@ -30,7 +30,7 @@ Sentinel is a single-machine Python and Flask ransomware early-warning and conta
 +-------------------------------+       +-------------------------------+
 | Snapshot & Automated Defense  |       | Flask Incident Room Console   |
 | - 30s rolling SHA-256 backup  |       | - app.py (localhost:5000)     |
-| - Lock ./sandbox read-only    |       | - Ask Sentinel + PDF reports  |
+| - Lock ./sandbox read-only    |       | - AI Assistant + PDF reports  |
 | - Guarded kill by PID         |       | - SQLite log + grouped alerts |
 +-------------------------------+       +-------------------------------+
 ```
@@ -43,7 +43,7 @@ Sentinel is a single-machine Python and Flask ransomware early-warning and conta
 2. Start Sentinel (auto-trains `models/model.pkl`, seeds `./sandbox`, arms honeypots, and snapshots files on first boot): `python app.py`
 3. Open `http://localhost:5000` in your browser and confirm the Situation band reads **Low · Monitoring**.
 4. Under **Drill controls**, click **Run attack drill** to launch the safe, sandbox-only attack burst.
-5. Watch the Situation band flood vermilion, telemetry spike, honeypots trip, containment lock `./sandbox`, and **Ask Sentinel** (`A`) explain the incident.
+5. Watch the Situation band flood vermilion, telemetry spike, honeypots trip, containment lock `./sandbox`, and open **AI Assistant** (`A`) to explain the incident.
 6. Optionally click **Stop process** to terminate the attributed simulator PID, or export **Download incident report** (PDF).
 7. Click **Restore files** (`R`) to unlock `./sandbox` and recover every file byte-for-byte with SHA-256 verification.
 

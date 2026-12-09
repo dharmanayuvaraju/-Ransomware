@@ -1029,7 +1029,7 @@ body::before {
   border-right: 3px solid var(--lime);
 }
 
-/* Native <dialog> Ask Sentinel side drawer + Shortcuts modal */
+/* Native <dialog> AI Assistant side drawer + Shortcuts modal */
 dialog.drawer {
   margin: 0 0 0 auto;
   width: min(460px, 100vw);

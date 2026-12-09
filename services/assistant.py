@@ -1,4 +1,4 @@
-"""Two-layer 'Ask Sentinel' incident explainer (offline Layer 1 + optional LLM Layer 2)."""
+"""Two-layer 'AI Assistant' incident explainer (offline Layer 1 + optional LLM Layer 2)."""
 
 from datetime import datetime
 import json
