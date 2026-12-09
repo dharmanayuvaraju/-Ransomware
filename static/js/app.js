@@ -11,11 +11,13 @@ const state = {
   telemetry: [],
   events: [],
   incidents: [],
+  activity: [],
   metrics: null,
   searchQuery: "",
   lastActionNote: "",
   busyAction: false,
   lastReturnFocus: null,
+  rafIds: {},
   displayedNums: {
     protected: 0,
     affected: 0,
@@ -64,6 +66,8 @@ const els = {
   featRenames: document.getElementById("feat-renames"),
   featEntropy: document.getElementById("feat-entropy"),
   featExt: document.getElementById("feat-ext"),
+  recentActivityList: document.getElementById("recent-activity-list"),
+  recentActivityMeta: document.getElementById("recent-activity-meta"),
 
   honeypotSummary: document.getElementById("honeypot-summary"),
   honeypotLastTouched: document.getElementById("honeypot-last-touched"),
@@ -143,26 +147,34 @@ function formatElapsedSince(iso) {
 
 function animateNumber(el, key, target) {
   if (!el) return;
-  const end = Math.round(Number(target) || 0);
-  const start = state.displayedNums[key] ?? end;
+  if (state.rafIds[key]) {
+    cancelAnimationFrame(state.rafIds[key]);
+    state.rafIds[key] = null;
+  }
+  const end = Math.max(0, Math.round(Number(target) || 0));
+  const start = Math.max(0, Number(state.displayedNums[key] ?? end) || 0);
   if (REDUCED_MOTION || start === end) {
     state.displayedNums[key] = end;
     el.textContent = String(end);
     return;
   }
   const duration = 240;
-  const t0 = performance.now();
+  let t0 = null;
   const step = (now) => {
-    const p = Math.min(1, (now - t0) / duration);
-    const val = Math.round(start + (end - start) * p);
+    if (t0 === null) t0 = now;
+    const p = Math.max(0, Math.min(1, (now - t0) / duration));
+    const val = Math.max(0, Math.round(start + (end - start) * p));
+    state.displayedNums[key] = val;
     el.textContent = String(val);
     if (p < 1) {
-      requestAnimationFrame(step);
+      state.rafIds[key] = requestAnimationFrame(step);
     } else {
+      state.rafIds[key] = null;
       state.displayedNums[key] = end;
+      el.textContent = String(end);
     }
   };
-  requestAnimationFrame(step);
+  state.rafIds[key] = requestAnimationFrame(step);
 }
 
 function setView(viewName) {
@@ -279,19 +291,25 @@ function renderStatus(status) {
   } else if (status.monitoring === "Restored" && status.status_message) {
     headline = status.status_message;
   } else if (isHigh && det) {
-    const rawReason = Array.isArray(det.reasons) && det.reasons.length ? det.reasons[0] : "Suspicious behaviour detected";
-    const decoyCount = Array.isArray(hp?.triggered_files) ? hp.triggered_files.length : 0;
-    let leadReason = rawReason;
-    if (rawReason.startsWith("Decoy file touched") && rawReason.length > 52) {
-      leadReason = decoyCount > 1 ? `${decoyCount} decoy files touched` : "Decoy file touched";
-    } else if (rawReason.length > 72) {
-      leadReason = `${rawReason.slice(0, 69)}...`;
+    if (det.headline) {
+      headline = det.headline;
+    } else {
+      const triggeredList = Array.isArray(hp?.triggered_files) ? hp.triggered_files : [];
+      const decoyCount = triggeredList.length;
+      const affected = Math.max(0, Number(status.affected_file_count ?? 0));
+      const procLabel = det.process_name && det.process_name !== "unknown" ? det.process_name : "unknown";
+      const procClause = det.pid ? `Process ${procLabel}, PID ${det.pid}.` : `Process ${procLabel}.`;
+      if (decoyCount > 0 && affected > 0) {
+        headline = `Mass encryption in progress. ${affected} files affected, ${decoyCount} of them decoys. ${procClause}`;
+      } else if (decoyCount === 1) {
+        headline = `Decoy file touched: ${triggeredList[0]}. ${procClause}`;
+      } else if (decoyCount > 1) {
+        headline = `Decoy files touched: ${triggeredList.join(", ")}. ${procClause}`;
+      } else {
+        const rawReason = Array.isArray(det.reasons) && det.reasons.length ? det.reasons[0] : "Mass encryption in progress";
+        headline = `${rawReason.replace(/\.$/, "")}. ${affected} files affected. ${procClause}`;
+      }
     }
-    const procText = det.process_name
-      ? `Process ${det.process_name}${det.pid ? ` (PID ${det.pid})` : ""}`
-      : "Process unattributed";
-    const affected = status.affected_file_count ?? 0;
-    headline = `${leadReason}. ${affected} affected files. ${procText}.`;
   } else if (isMedium) {
     headline = `Elevated file churn detected. Risk score ${status.risk_score}. Inspect recent windows.`;
   }
@@ -331,13 +349,13 @@ function renderStatus(status) {
       .join("");
   }
 
-  // Ledger numbers
-  animateNumber(els.numProtected, "protected", status.protected_file_count ?? 0);
-  animateNumber(els.numAffected, "affected", status.affected_file_count ?? 0);
-  animateNumber(els.numScore, "score", status.risk_score ?? 0);
-  animateNumber(els.numToday, "today", status.detections_today ?? 0);
+  // Ledger numbers (clamped non-negative)
+  animateNumber(els.numProtected, "protected", Math.max(0, Number(status.protected_file_count ?? 0)));
+  animateNumber(els.numAffected, "affected", Math.max(0, Number(status.affected_file_count ?? 0)));
+  animateNumber(els.numScore, "score", Math.max(0, Math.min(100, Number(status.risk_score ?? 0))));
+  animateNumber(els.numToday, "today", Math.max(0, Number(status.detections_today ?? 0)));
   if (els.numRiskLabel) els.numRiskLabel.textContent = level;
-  if (els.numAllTime) els.numAllTime.textContent = `${status.detections_total ?? 0} total`;
+  if (els.numAllTime) els.numAllTime.textContent = `${Math.max(0, Number(status.detections_total ?? 0))} total`;
 
   // Live feature strip
   if (els.featEvents) els.featEvents.textContent = `${Number(f.events_per_sec || 0).toFixed(1)}/s`;
@@ -563,11 +581,53 @@ async function fetchJson(url, opts = {}) {
   return { ok: res.ok, data };
 }
 
+function renderRecentActivity(items) {
+  if (!els.recentActivityList) return;
+  const rows = Array.isArray(items) ? items.slice(0, 8) : [];
+  if (els.recentActivityMeta) {
+    els.recentActivityMeta.textContent = rows.length
+      ? `${rows.length} recent watcher event${rows.length === 1 ? "" : "s"}`
+      : "Last 8 watcher events";
+  }
+  if (rows.length === 0) {
+    const emptyHtml = `<li class="activity-empty">No file activity yet.</li>`;
+    if (els.recentActivityList.innerHTML !== emptyHtml) {
+      els.recentActivityList.innerHTML = emptyHtml;
+    }
+    return;
+  }
+  const html = rows
+    .map((ev) => {
+      const evType = String(ev.event_type || "modified").toLowerCase();
+      const cls =
+        evType === "deleted"
+          ? "is-deleted"
+          : evType === "moved"
+          ? "is-moved"
+          : evType === "created"
+          ? "is-created"
+          : "";
+      const fileLabel = ev.file_name || "-";
+      return `
+        <li class="activity-row">
+          <span class="activity-time">${escapeHtml(formatClock(ev.ts))}</span>
+          <span class="activity-type ${cls}">${escapeHtml(evType)}</span>
+          <span class="activity-file" title="${escapeHtml(fileLabel)}">${escapeHtml(fileLabel)}</span>
+        </li>
+      `;
+    })
+    .join("");
+  if (els.recentActivityList.innerHTML !== html) {
+    els.recentActivityList.innerHTML = html;
+  }
+}
+
 async function pollLive() {
   try {
-    const [sRes, tRes, eRes, iRes] = await Promise.all([
+    const [sRes, tRes, aRes, eRes, iRes] = await Promise.all([
       fetchJson("/api/status"),
       fetchJson("/api/telemetry"),
+      fetchJson("/api/activity?limit=8"),
       fetchJson("/api/events?limit=40"),
       fetchJson("/api/incidents?limit=50"),
     ]);
@@ -577,6 +637,8 @@ async function pollLive() {
     if (els.timelineRangeMeta) {
       els.timelineRangeMeta.textContent = `${state.telemetry.length} windows · 1.5s cadence`;
     }
+    state.activity = Array.isArray(aRes.data) ? aRes.data : aRes.data?.activity || [];
+    renderRecentActivity(state.activity);
     state.events = Array.isArray(eRes.data) ? eRes.data : [];
     renderEventsTable();
     state.incidents = Array.isArray(iRes.data?.incidents) ? iRes.data.incidents : [];

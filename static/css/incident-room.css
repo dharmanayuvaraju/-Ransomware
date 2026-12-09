@@ -638,6 +638,74 @@ body::before {
   color: var(--ink-faint);
 }
 
+/* Hairline-ruled watcher activity feed filling left console column */
+.recent-activity-block {
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.activity-row {
+  display: grid;
+  grid-template-columns: 74px 76px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-bottom: 1px dotted var(--rule);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-row:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+.activity-time {
+  color: var(--ink-faint);
+}
+
+.activity-type {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.activity-type.is-moved {
+  color: var(--signal-medium);
+}
+
+.activity-type.is-deleted {
+  color: var(--signal-high);
+}
+
+.activity-type.is-created {
+  color: var(--signal-low);
+}
+
+.activity-file {
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-empty {
+  padding: 12px 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-muted);
+  border-bottom: 1px solid var(--rule);
+}
+
 /* Right narrow column blocks */
 .side-block {
   padding-bottom: 20px;
